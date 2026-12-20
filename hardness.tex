@@ -1,0 +1,135 @@
+%!TEX root = main.tex
+\section{Hardness of Product Reed--Muller LPN}
+\label{sec:hardness}
+
+In this section, we formalize the search and decisional Product Reed--Muller LPN problems and state our quasi-polynomial hardness assumption in Section~\ref{subsec:prm-def}. Section~\ref{subsec:prm-s2d} proves statistical injectivity on the radius-$d^*$ Hamming ball, establishes a worst-case search to average-case decision reduction without sample-size loss, and reduces multi-column instances to a single secret column. Section~\ref{subsec:prm-lpn} proves that bounded evaluation queries and low-degree polynomial components reduce unconditionally to standard binary LPN.
+
+\subsection{Problem Formalization and Hardness Assumption}
+\label{subsec:prm-def}
+
+We define the structured product Reed--Muller noise distribution and formalize both the search and decisional learning problems in the coefficient basis of $\RM(D^*, m)$.
+
+\begin{definition}[Product Reed--Muller LPN]
+\label{def:prm}
+\lean{ERM, erm\_marginal\_ber, SPRMLPN, DPRMLPNReal}
+Let $n, k, c, d^*, L_{\mathrm{sum}} \ge 1$ and $h_{\mathrm{mask}} \ge 2$ be integers, set $D^* := h_{\mathrm{mask}} d^*$, and let $\vecm = (m_1, \dots, m_c)$ be integers satisfying $m_\iota \ge D^*$ for all $\iota \in [c]$.
+\begin{enumerate}
+  \item \emph{Noise distribution:} For $m \ge D^*$, the product Reed--Muller noise distribution $\EEE_{\RM}(d^*,\allowbreak m,\allowbreak h_{\mathrm{mask}},\allowbreak L_{\mathrm{sum}})$ samples $h_{\mathrm{mask}} L_{\mathrm{sum}}$ independent codewords $Q_{\nu,\tau} \leftarrow \Unif(\RM(d^*, m))$ for $\nu \in [L_{\mathrm{sum}}]$ and $\tau \in [h_{\mathrm{mask}}]$, and outputs $E(\vecx) = \sum_{\nu=1}^{L_{\mathrm{sum}}} \prod_{\tau=1}^{h_{\mathrm{mask}}} Q_{\nu,\tau}(\vecx) \in \RM(D^*, m)$, whose marginal evaluation $E(\vecx)$ at every point $\vecx \in \FF_2^m$ is distributed as $\Ber(p)$ with
+  \begin{equation}
+  \label{eq:marginal-p}
+    p \;=\; p(h_{\mathrm{mask}}, L_{\mathrm{sum}}) \;=\; \frac{1 - \bigl(1 - 2^{1 - h_{\mathrm{mask}}}\bigr)^{L_{\mathrm{sum}}}}{2}.
+  \end{equation}
+  \item \emph{Search problem:} For a secret vector $\vecs \in \FF_2^n$, the \emph{search Product Reed--Muller LPN problem} $\SPRMLPN_{n, \vecm, d^*, h_{\mathrm{mask}}, L_{\mathrm{sum}}}$ requires an adversary to recover $\vecs$ given $(\Coeff(\matU_\iota), \Coeff(Y_\iota))_{\iota \in [c]}$, where $\matU_\iota \leftarrow \Unif(\RM(D^*, m_\iota)^n)$, $E_\iota \leftarrow \EEE_{\RM}(d^*, m_\iota, h_{\mathrm{mask}}, L_{\mathrm{sum}})$, and $Y_\iota = \matU_\iota^{\top}\vecs + E_\iota \bmod 2$ are sampled independently across $\iota \in [c]$.
+  \item \emph{Decisional problem:} Set $M_\iota := M(D^*, m_\iota)$. The \emph{decisional Product Reed--Muller LPN problem} $\DPRMLPN_{n,\allowbreak k,\allowbreak \vecm,\allowbreak d^*,\allowbreak h_{\mathrm{mask}},\allowbreak L_{\mathrm{sum}}}$ requires an adversary to distinguish whether $c$ matrix pairs $(\Coeff(\matU_\iota),\allowbreak \Coeff(\matY_\iota))_{\iota \in [c]}$ in $\prod_{\iota=1}^c (\FF_2^{M_\iota \times n} \times \FF_2^{M_\iota \times k})$ are drawn from the real distribution
+  \[
+    \matU_\iota \leftarrow \Unif\bigl(\RM(D^*, m_\iota)^n\bigr), \qquad
+    \Coeff(\matY_\iota) \;=\; \Coeff(\matU_\iota)\matS' + \Coeff(\matE_\iota) \bmod 2,
+  \]
+  where $\matS' \leftarrow \Unif(\FF_2^{n \times k})$ and $\matE_\iota \leftarrow \EEE_{\RM}(d^*, m_\iota, h_{\mathrm{mask}}, L_{\mathrm{sum}})^k$ are independent, or from the uniform distribution $\prod_{\iota=1}^c \bigl(\Unif(\FF_2^{M_\iota \times n}) \times \Unif(\FF_2^{M_\iota \times k})\bigr)$, equivalently $\matY_\iota = \matR_\iota \leftarrow \Unif(\RM(D^*, m_\iota)^k)$. When $k = n$, we abbreviate $\DPRMLPN_{n, \vecm, d^*, h_{\mathrm{mask}}, L_{\mathrm{sum}}} := \DPRMLPN_{n, n, \vecm, d^*, h_{\mathrm{mask}}, L_{\mathrm{sum}}}$.
+\end{enumerate}
+\end{definition}
+
+To verify~\eqref{eq:marginal-p}, note that at any fixed $\vecx \in \FF_2^m$, the summands $X_\nu := \prod_{\tau=1}^{h_{\mathrm{mask}}} Q_{\nu,\tau}(\vecx)$ for $\nu \in [L_{\mathrm{sum}}]$ are independent $\Ber(2^{-h_{\mathrm{mask}}})$ random variables with $\EE[(-1)^{X_\nu}] = 1 - 2^{1 - h_{\mathrm{mask}}}$, so independence gives $\EE[(-1)^{E(\vecx)}] = (1 - 2^{1 - h_{\mathrm{mask}}})^{L_{\mathrm{sum}}}$ and hence $\Pr[E(\vecx) = 1] = \frac{1}{2}\bigl(1 - (1 - 2^{1 - h_{\mathrm{mask}}})^{L_{\mathrm{sum}}}\bigr)$.
+
+Three features of Definition~\ref{def:prm} deserve comment. We require $h_{\mathrm{mask}} \ge 2$ and $\deg(\matU_\iota) = D^* = h_{\mathrm{mask}} d^*$ because at $h_{\mathrm{mask}} = 1$ the marginal error rate is $p = 1/2$, whereas if $\deg(\matE_\iota) < \deg(\matU_\iota)$ the top-degree coefficients of $\matY_\iota$ form a noiseless linear system in $\matS'$ (Theorem~\ref{thm:flattening}(1)). Moreover, we restrict to \emph{even} factor degrees $d^* \ge 4$ because odd $d^*$ is broken in polynomial time by a partial-derivative right-kernel attack (Theorem~\ref{thm:flattening}(2)), while $d^* = 2$ is excluded because quadratic forms carry alternating-matrix rank invariants. Finally, taking growing summand count $L_{\mathrm{sum}} = \Theta(\log^3 n)$ with $h_{\mathrm{mask}} = \ceil{\log L_{\mathrm{sum}}} + 3$ keeps $p(h_{\mathrm{mask}}, L_{\mathrm{sum}}) \in (0.058, 0.125] \subset (0, 1/4)$ bounded away from $0$ and $1/2$ while defeating polynomial-time divided-power distinguishing at bounded $L_{\mathrm{sum}}$ (Theorem~\ref{thm:pfaffian-lpn}).
+
+\begin{assumption}[Quasi-Polynomial Decisional PRM-LPN]
+\label{asm:prm}
+\leanvariant{QuasiPolyPRMLPNAssumption}
+Let $n = 2^a$, $L_{\mathrm{sum}} = \ceil{a^3 / 4}$, and $h_{\mathrm{mask}} = \ceil{\log L_{\mathrm{sum}}} + 3$, and set $\Lambda(n, d^*) := \min(L_{\mathrm{sum}}\, d^*,\; n / \log n)$.
+For every constant $C_m \ge 1$, there exist constants $\eta > 0$ and $n_{\min} \ge 1$ such that for all $n \ge n_{\min}$, every even integer $d^*$ with $4 \le d^* \le a$, every $c \in \{1, 2\}$, and every $\vecm = (m_1, \dots, m_c)$ with $n + D^* \le m_\iota \le n^{C_m}$, every quantum algorithm running in time $T$ solves $\DPRMLPN_{n, \vecm, d^*, h_{\mathrm{mask}}, L_{\mathrm{sum}}}$ with advantage at most $(T + 1) \cdot 2^{-\eta \Lambda(n, d^*)}$.
+\end{assumption}
+
+In Assumption~\ref{asm:prm}, $n / \log n$ matches the exponent of BKW-type algorithms~\cite{BKW03} on $n$-dimensional LPN at constant noise rate $p$, while $L_{\mathrm{sum}} d^*$ matches the degree bound $D_{\mathrm{ann}} = L_{\mathrm{sum}} d^*$ of product-codeword annihilators of $E$ and the syzygy lower bound of Proposition~\ref{prop:zero-slice}(3). For $4 \le a \le 16$ and every $4 \le d^* \le a$, the minimum in $\Lambda(n, d^*)$ equals $n / \log n$, whereas for $17 \le a \le 19$ the active branch depends on $d^*$ and for all $a \ge 20$ and every $4 \le d^* \le a$ we have $L_{\mathrm{sum}} d^* \le \ceil{a^3/4}\, a < 2^a / a = n / \log n$. Asymptotically, $\Lambda(n, d^*) = L_{\mathrm{sum}} d^* = O(\log^4 n)$ therefore posits quasi-polynomial hardness $2^{\Omega(\mathrm{polylog}\,n)}$ in $n$, matching the $2^{\Theta(\log^4 n)}$ algebraic attacks of Section~\ref{sec:cryptanalysis}. Because we know of no reduction from standard LPN to $\DPRMLPN$ when all $M(D^*, m_\iota)$ coefficients are public, Assumption~\ref{asm:prm} is a new assumption, and its complexity-leveraging margin in Corollary~\ref{cor:fhe-cpa}(b) relies on the linear scaling of $\Lambda(n, d^*)$ in $L_{\mathrm{sum}}$.
+
+\subsection{Statistical Injectivity and Search-to-Decision Reduction}
+\label{subsec:prm-s2d}
+
+Following the statistical-injectivity and Goldreich--Levin paradigm~\cite{GL89} used for learning with rounding~\cite{BGMRR16} and learning with alternating moduli~\cite{CJL26}, we first prove that evaluations on the radius-$d^*$ Hamming ball form an information set of $\RM(d^*, m)$ that uniquely determines the secret with overwhelming probability, and then establish an exact $2 \times 2$ code-rerandomization reduction from worst-case search $\SPRMLPN$ to average-case decisional $\DPRMLPN$.
+
+\begin{lemma}[Hamming-Ball Information Sets and Statistical Injectivity]
+\label{thm:triangular-lattice}
+\lean{lem\_triangular\_lattice}
+For $1 \le d^* \le m_{\mathrm{sub}} \le m$, identify $\FF_2^{m_{\mathrm{sub}}}$ with the subspace $\{\veczero_{m - m_{\mathrm{sub}}}\} \times \FF_2^{m_{\mathrm{sub}}} \subseteq \FF_2^m$, let $\XXX_{\le d^*} = \{\vecone_J \in \FF_2^{m_{\mathrm{sub}}} : |J| \le d^*\}$ be the Hamming ball of radius $d^*$ and size $M_{d^*} = M(d^*, m_{\mathrm{sub}})$, and let $\matG_{\XXX_{\le d^*}} \in \FF_2^{M_{d^*} \times M_{d^*}}$ have entries $(\matG_{\XXX_{\le d^*}})_{I, J} = (\vecone_J)^I$ with rows and columns ordered by $(|I|, \mathrm{lex}(I))$. Then:
+\begin{enumerate}
+  \item The matrix $\matG_{\XXX_{\le d^*}}$ is upper-triangular with unit diagonal, so $\XXX_{\le d^*}$ is an information set of $\RM(d^*, m_{\mathrm{sub}})$~\cite{MS77}.
+  \item For $E \leftarrow \EEE_{\RM}(d^*, m, h_{\mathrm{mask}}, L_{\mathrm{sum}})$, the values $(E(\veczero, \vecrho))_{\vecrho \in \XXX_{\le d^*}}$ are $M_{d^*}$ mutually independent $\Ber(p)$ bits.
+  \item Fix any secret $\vecs \in \FF_2^n$. For $\matU \leftarrow \Unif(\RM(D^*, m)^n)$, $E \leftarrow \EEE_{\RM}(d^*, m, h_{\mathrm{mask}}, L_{\mathrm{sum}})$, and $Y = \matU^{\top}\vecs + E \bmod 2$ with $D^* \ge d^*$, write $w_{\SSS}(\vecs') := \wt\bigl((Y(\veczero, \vecrho) + \pair{\matU(\veczero, \vecrho)}{\vecs'})_{\vecrho \in \SSS}\bigr)$ for any $\SSS \subseteq \XXX_{\le d^*}$ of size $N_{\mathrm{chk}} = |\SSS|$. Then
+  \[
+    \Pr_{\matU, E}\Bigl[w_{\SSS}(\vecs) \ge \tfrac{1 + 2p}{4} N_{\mathrm{chk}} \;\lor\; \exists \vecs' \in \FF_2^n \setminus \{\vecs\} : w_{\SSS}(\vecs') \le \tfrac{1 + 2p}{4} N_{\mathrm{chk}}\Bigr]
+    \;\le\; 2^n e^{-(1 - 2p)^2 N_{\mathrm{chk}} / 8}.
+  \]
+  In particular, the map $\vecs \mapsto (\Coeff(\matU), \Coeff(Y))$ is statistically injective whenever $p \in (0, 1/2)$ is bounded away from $1/2$ and $M_{d^*} = \omega(n)$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}[\proofof{Lemma~\ref{thm:triangular-lattice}}]
+For $I, J \subseteq [m_{\mathrm{sub}}]$, $(\vecone_J)^I = \mathbf{1}\{I \subseteq J\}$ gives $(\matG_{\XXX_{\le d^*}})_{I, I} = 1$ and $(\matG_{\XXX_{\le d^*}})_{I, J} = 0$ whenever $I$ strictly follows $J$ in $(|I|, \mathrm{lex}(I))$, proving Item~1. Bijectivity of $\matG_{\XXX_{\le d^*}}^{\top}$ on $\FF_2^{M_{d^*}}$ implies that $(Q(\veczero, \vecrho))_{\vecrho \in \XXX_{\le d^*}}$ is uniform over $\FF_2^{M_{d^*}}$ for every $Q \sample \RM(d^*, m)$, so the coordinatewise products and sums defining $(E(\veczero, \vecrho))_{\vecrho \in \XXX_{\le d^*}}$ are mutually independent $\Ber(p)$ bits, proving Item~2. For Item~3, let $\vece = (E(\veczero, \vecrho))_{\vecrho \in \SSS} \sim \Ber(p)^{N_{\mathrm{chk}}}$. By Hoeffding's inequality, $\Pr[\wt(\vece) \ge \frac{1 + 2p}{4} N_{\mathrm{chk}}] \le e^{-2((1 - 2p)/4)^2 N_{\mathrm{chk}}} = e^{-(1 - 2p)^2 N_{\mathrm{chk}} / 8}$. Conditioned on fixed $E$, since $D^* \ge d^*$ and evaluation on $\XXX_{\le d^*}$ surjects $\RM(D^*, m)$ onto $\FF_2^{M_{d^*}}$, for each $\vecs' \neq \vecs$ the vector $(\matU(\veczero, \vecrho)^{\top}(\vecs + \vecs') + E(\veczero, \vecrho))_{\vecrho \in \SSS}$ is uniform over $\FF_2^{N_{\mathrm{chk}}}$, having weight at most $\frac{1 + 2p}{4} N_{\mathrm{chk}}$ with probability at most $e^{-(1 - 2p)^2 N_{\mathrm{chk}} / 8}$ by Hoeffding's inequality. A union bound over $\vece$ and the $2^n - 1$ vectors $\vecs' \neq \vecs$ yields at most $2^n e^{-(1 - 2p)^2 N_{\mathrm{chk}} / 8}$.
+\end{proof}
+
+Unlike sample-by-sample hybrid predictors~\cite{BGMRR16,CJL26}, which lose a factor of the sample count $M$ in prediction advantage, $\RM(D^*, m_\iota)$ is an $\FF_2$-linear code, allowing us to embed any linear predicate $\pair{\vecv}{\vecs}$ across all $c$ tables simultaneously with \emph{zero} $1/M$ loss.
+
+\begin{theorem}[Worst-Case Search to Average-Case Decision Reduction for PRM-LPN]
+\label{thm:search-to-decision}
+\leanpartial{thm\_search\_to\_decision}
+Let $n \ge 2$, $c, d^*, L_{\mathrm{sum}} \ge 1$, $h_{\mathrm{mask}} \ge 2$, and $\vecm = (m_1, \dots, m_c)$ with $m_\iota \ge D^* = h_{\mathrm{mask}} d^*$, and set $M = \max_{\iota \in [c]} M(D^*, m_\iota)$ and $p = p(h_{\mathrm{mask}}, L_{\mathrm{sum}})$. Suppose $M(d^*, m_1) \ge \frac{16}{(1 - 2p)^2} n$, and suppose there exists a quantum (or classical) algorithm $\mathsf{Dist}$ running in time $T$ that solves average-case single-column $\DPRMLPN_{n, 1, \vecm, d^*, h_{\mathrm{mask}}, L_{\mathrm{sum}}}$ with advantage $\varepsilon \in (0, 1]$. Then there exists a quantum (or classical) algorithm $\mathsf{Learn}$ running in time $O\bigl(\frac{n^2}{\varepsilon^2}(T + \poly(c, n, M))\bigr)$ such that for \emph{every} fixed worst-case secret $\vecs \in \FF_2^n$, given a single instance $(\Coeff(\matU_\iota), \Coeff(Y_\iota))_{\iota \in [c]}$ of $\SPRMLPN_{n, \vecm, d^*, h_{\mathrm{mask}}, L_{\mathrm{sum}}}$ with secret $\vecs$,
+\[
+  \Pr_{\matU_\iota, E_\iota, \mathsf{Learn}}\Bigl[\mathsf{Learn}\bigl((\Coeff(\matU_\iota), \Coeff(Y_\iota))_{\iota \in [c]}\bigr) = \vecs\Bigr]
+  \;\ge\; \frac{3}{8}\,\varepsilon \;-\; 2^{-n}.
+\]
+\end{theorem}
+
+\begin{proof}[\proofof{Theorem~\ref{thm:search-to-decision}}]
+\emph{Predictor construction.}
+Write $\Delta_{\mathsf{Dist}} = \Pr[\mathsf{Dist}(\text{Real}) = 1] - \Pr[\mathsf{Dist}(\text{Unif}) = 1]$, so $|\Delta_{\mathsf{Dist}}| \ge \varepsilon$. For $\sigma \in \{0, 1\}$, define $\mathsf{Dist}_\sigma(\cdot) = \sigma \oplus \mathsf{Dist}(\cdot)$, so at least one $\sigma \in \{0, 1\}$ satisfies $\Delta_{\mathsf{Dist}_\sigma} \ge \varepsilon$. Given an instance $\mathcal{I} = (\Coeff(\matU_\iota), \Coeff(Y_\iota))_{\iota \in [c]}$ with arbitrary fixed secret $\vecs \in \FF_2^n$ and a query $\vecv \in \FF_2^n$, define $\mathsf{Pred}_\sigma(\mathcal{I}, \vecv)$ as follows. If $\vecv = \veczero_n$, output $0$. Otherwise, pick $j^* \in [n]$ with $v_{j^*} = 1$, and let $\matT_{\vecv} \in \mathrm{GL}_n(\FF_2)$ be the sparse elementary matrix obtained from $\matI_n$ by swapping rows $1$ and $j^*$ and setting row $1$ to $\vecv^{\top}$. Sample $b \sample \FF_2$, $\vecr \sample \FF_2^n$, and independent codewords $R'_\iota \sample \RM(D^*, m_\iota)$ for $\iota \in [c]$, compute $\widetilde{\matU}_\iota = (\matT_{\vecv}^{-1})^{\top}\matU_\iota$, $\matU'_\iota = \widetilde{\matU}_\iota + R'_\iota \vecone_{\{1\}}$, and $Y'_\iota = Y_\iota + b R'_\iota + (\matU'_\iota)^{\top}\vecr \bmod 2$ in $O(c n M + n^3)$ bit operations, run $d \leftarrow \mathsf{Dist}_\sigma(\mathcal{I}')$ on $\mathcal{I}' := (\Coeff(\matU'_\iota),\allowbreak \Coeff(Y'_\iota))_{\iota \in [c]}$, and output $b \oplus 1 \oplus d$.
+
+\emph{Exactness of the $2 \times 2$ codeword mix.}
+Fix $\sigma \in \{0, 1\}$ with $\Delta_{\mathsf{Dist}_\sigma} \ge \varepsilon$ and any $\vecv \in \FF_2^n \setminus \{\veczero_n\}$. Over random $(\matU_\iota, E_\iota)$ and predictor randomness $(b, \vecr, R'_\iota)$, invertibility of $\matT_{\vecv}$ makes $\widetilde{\matU}_\iota$ uniform over $\RM(D^*, m_\iota)^n$ and independent of $(E_\iota, b, \vecr, R'_\iota)$, with $Y_\iota = \widetilde{\matU}_\iota^{\top}(\matT_{\vecv}\vecs) + E_\iota$ and $z := (\matT_{\vecv}\vecs)_1 = \pair{\vecv}{\vecs}$. Write $Y''_\iota = Y_\iota + b R'_\iota$ and $\mathrm{rest}_\iota = \sum_{j=2}^n (\matT_{\vecv}\vecs)_j \widetilde{U}_{\iota,j} + E_\iota$, so
+\[
+  \begin{pmatrix} U'_{\iota, 1} \\ Y''_\iota - \mathrm{rest}_\iota \end{pmatrix}
+  \;=\;
+  \begin{pmatrix} 1 & 1 \\ z & b \end{pmatrix}
+  \begin{pmatrix} \widetilde{U}_{\iota, 1} \\ R'_\iota \end{pmatrix} \pmod 2.
+\]
+Conditioned on $b = z$, $U'_{\iota, 1}$ is uniform and independent of $(\widetilde{U}_{\iota, j \ge 2}, E_\iota, \vecr)$, and $Y'_\iota = (\matU'_\iota)^{\top}(\matT_{\vecv}\vecs + \vecr) + E_\iota$ has uniform secret $\matT_{\vecv}\vecs + \vecr \sample \FF_2^n$, matching real average-case $\DPRMLPN_{n, 1}$ identically. Conditioned on $b = 1 \oplus z$, the $2 \times 2$ matrix above has determinant $1 \in \FF_2$ and maps $(\widetilde{U}_{\iota, 1}, R'_\iota) \sample \RM(D^*, m_\iota)^2$ bijectively onto $\RM(D^*, m_\iota)^2$, so $(\matU'_\iota, Y'_\iota)$ is uniform over $\RM(D^*, m_\iota)^{n+1}$. Thus $\Pr[\mathsf{Pred}_\sigma(\mathcal{I}, \vecv) = \pair{\vecv}{\vecs}] \ge \frac{1}{2} + \frac{\varepsilon}{2}$ for every $\vecv \in \FF_2^n$.
+
+\emph{List decoding and verification.}
+If $\frac{3}{8}\varepsilon \le 2^{-n}$, outputting $\veczero_n$ suffices; assume henceforth that $\frac{3}{8}\varepsilon > 2^{-n}$, so $\log(n / \varepsilon) = O(n)$. By Fubini's theorem, $\mathrm{acc}(\mathcal{I}) := \Pr_{\vecv, b, \vecr, R'}[\mathsf{Pred}_\sigma(\mathcal{I}, \vecv) = \pair{\vecv}{\vecs}]$ satisfies $\EE_{\mathcal{I}}[\mathrm{acc}(\mathcal{I})] \ge \frac{1}{2} + \frac{\varepsilon}{2}$, so Markov's inequality on $1 - \mathrm{acc}(\mathcal{I})$ yields $\Pr_{\mathcal{I}}[\mathrm{acc}(\mathcal{I}) \ge \frac{1}{2} + \frac{\varepsilon}{4}] > \frac{\varepsilon}{2}$. Running pairwise-independent Goldreich--Levin list decoding~\cite{GL89} on $\mathsf{Pred}_0(\mathcal{I}, \cdot)$ and $\mathsf{Pred}_1(\mathcal{I}, \cdot)$ makes $O(n^2 / \varepsilon^2)$ predictor calls, performs $O\bigl(\frac{n^2}{\varepsilon^2}\log(n / \varepsilon)\bigr) = O(n^3 / \varepsilon^2)$ bit operations of Walsh--Hadamard post-processing, and produces a combined list $\mathcal{L} \subseteq \FF_2^n$ of size $O(n / \varepsilon^2)$ containing $\vecs$ with probability at least $\frac{3}{4} \cdot \frac{\varepsilon}{2} = \frac{3}{8}\varepsilon$. Fixing $\SSS \subseteq \XXX_{\le d^*} \subseteq \FF_2^{m_1}$ of size $N_{\mathrm{chk}} = \ceil{\frac{16}{(1 - 2p)^2} n} \le M(d^*, m_1) \le M$, $\mathsf{Learn}$ evaluates $(\matU_1, Y_1)$ on $\SSS$ once in $O(N_{\mathrm{chk}} n M)$ bit operations, tests $w_{\SSS}(\vecs') < \frac{1 + 2p}{4} N_{\mathrm{chk}}$ across all $\vecs' \in \mathcal{L}$ in $O(|\mathcal{L}| N_{\mathrm{chk}} n) = O\bigl(\frac{n^2}{\varepsilon^2} M\bigr)$ bit operations, and outputs the first matching $\vecs' \in \mathcal{L}$, failing statistical injectivity with probability at most $2^n e^{-2n} < 2^{-n}$ by Lemma~\ref{thm:triangular-lattice}(3).
+\end{proof}
+
+Next, a standard column hybrid reduces $k$-column decisional $\DPRMLPN$ to the single-column problem $\DPRMLPN_{n, 1}$; combined with Theorem~\ref{thm:search-to-decision}, this shows that breaking $\DPRMLPN$ with $k = n$ columns is at least as hard as solving worst-case single-column search $\SPRMLPN$.
+
+\begin{lemma}[Multi-Column to Single-Column Reduction]
+\label{lem:column}
+\leanpartial{lem\_column}
+Let $M = \max_{\iota \in [c]} M(D^*, m_\iota)$. If a quantum (or classical) algorithm running in time $T$ solves $\DPRMLPN_{n, k, \vecm, d^*, h_{\mathrm{mask}}, L_{\mathrm{sum}}}$ with advantage $\varepsilon$, then an algorithm running in time $T + \poly(c, n, k, L_{\mathrm{sum}}, M)$ solves $\DPRMLPN_{n, 1, \vecm, d^*, h_{\mathrm{mask}}, L_{\mathrm{sum}}}$ with advantage $\varepsilon / k$.
+\end{lemma}
+
+\begin{proof}[\proofof{Lemma~\ref{lem:column}}]
+For $i \in [0, k]$, let $H_i$ be the distribution whose first $i$ columns are real and whose remaining $k - i$ columns are uniform, so $H_k$ is real and $H_0$ is uniform. Given a single-column challenge $(\Coeff(\matU_\iota), \Coeff(Y_\iota))_{\iota \in [c]}$, sample $i \sample [k]$. For each $j < i$, sample $\vecs'_j \sample \FF_2^n$ and $E_{\iota,j} \leftarrow \EEE_{\RM}(d^*, m_\iota, h_{\mathrm{mask}}, L_{\mathrm{sum}})$ and set column $j$ to $\Coeff(\matU_\iota)\vecs'_j + \Coeff(E_{\iota,j}) \bmod 2$. Set column $i$ to $\Coeff(Y_\iota)$, and for each $j > i$ sample $R_{\iota,j} \sample \RM(D^*, m_\iota)$ and set column $j$ to $\Coeff(R_{\iota,j})$. A real challenge produces $H_i$ and a uniform challenge produces $H_{i-1}$, preserving advantage $\varepsilon / k$ by telescoping. Sampling each $E_{\iota,j}$ multiplies $h_{\mathrm{mask}} \le D^* \le M$ polynomials of size at most $M$ across $L_{\mathrm{sum}}$ summands in $O(L_{\mathrm{sum}} h_{\mathrm{mask}} M^2) = \poly(L_{\mathrm{sum}}, M)$ bit operations.
+\end{proof}
+
+\subsection{Equivalence to Standard LPN in Restricted Models}
+\label{subsec:prm-lpn}
+
+We conclude this section by showing that any adversary interacting with $\DPRMLPN$ either through bounded evaluation queries or through the low-degree polynomial component $\pi_{\le d^*}$ sees a distribution information-theoretically equivalent to standard binary LPN.
+
+\begin{theorem}[Bounded Evaluation Queries Reduce to Standard LPN]
+\label{thm:eval-query}
+\leanvariant{thm\_eval\_query, thm\_eval\_query\_rand}
+Let $T_{\mathrm{ev}} = 2^{d^* + 1} - 1$ under Definition~\ref{def:prm} with $D^* < \min_\iota m_\iota$. Consider any adaptive adversary, possibly with unbounded internal computation, that instead of receiving ANF coefficients makes up to $T_{\mathrm{ev}}$ classical queries per table $\iota \in [c]$ to an evaluation oracle $(\iota, \vecx) \mapsto (\matU_\iota(\vecx), \matY_\iota(\vecx))$ at distinct points $\vecx \in \FF_2^{m_\iota}$. In the real distribution, its view is identically distributed to interacting with an oracle that samples $\matS' \leftarrow \Unif(\FF_2^{n \times k})$ once and answers each new distinct query with an independent sample $(\veca_t, (\matS')^{\top}\veca_t + \vece_t \bmod 2)$ where $\veca_t \leftarrow \Unif(\FF_2^n)$ and $\vece_t \leftarrow \Ber(p)^k$, caching repeated queries, and in the uniform distribution to an oracle answering each new distinct query with $(\veca_t, \vecr_t) \leftarrow \Unif(\FF_2^n \times \FF_2^k)$. In particular, any such adversary is perfectly simulated from $c\,T_{\mathrm{ev}}$ samples of $k$-column $\DLPN_{n, c T_{\mathrm{ev}}, p}$.
+\end{theorem}
+
+\begin{proof}[\proofof{Theorem~\ref{thm:eval-query}}]
+Condition on the shared secret $\matS' \in \FF_2^{n \times k}$ and fix the adversary's initial quantum state (or random tape). Fix any $T' \le T_{\mathrm{ev}}$ distinct points $\vecx_1, \dots, \vecx_{T'} \in \FF_2^{m_\iota}$ of table $\iota$. Because $T' \le 2^{d^* + 1} - 1 \le 2^{D^* + 1} - 1$ and the dual codes $\RM(d^*, m_\iota)^{\perp}$ and $\RM(D^*, m_\iota)^{\perp}$ have minimum distance at least $2^{d^* + 1}$, the vectors $\matU_\iota(\vecx_1), \dots, \matU_\iota(\vecx_{T'})$ are mutually independent and uniform over $\FF_2^n$, and for every factor $Q_{\nu,\tau} \sample \RM(d^*, m_\iota)$ the evaluations $Q_{\nu,\tau}(\vecx_1), \dots, Q_{\nu,\tau}(\vecx_{T'})$ are independent $\Ber(1/2)$ bits. Hence $\matE_\iota(\vecx_1), \dots, \matE_\iota(\vecx_{T'})$ are mutually independent $\Ber(p)^k$ vectors, independent of $\matU_\iota$ and across tables $\iota \in [c]$. Proceeding by induction over distinct classical queries $q \le c\,T_{\mathrm{ev}}$ with at most $T_{\mathrm{ev}}$ queries to each table $\iota \in [c]$, conditioned on $\matS'$, the first $q - 1$ query-answer pairs, and the adversary's internal state and $q$-th distinct classical query point $(\iota_q, \vecx_q)$, the $q$-th oracle answer $(\matU_{\iota_q}(\vecx_q), \matY_{\iota_q}(\vecx_q))$ is distributed identically to a fresh draw $(\veca_q, (\matS')^{\top}\veca_q + \vece_q)$ with $\veca_q \sample \FF_2^n$ and $\vece_q \leftarrow \Ber(p)^k$. Averaging over $\matS' \leftarrow \Unif(\FF_2^{n \times k})$ completes the real case, and the uniform case is identical with $\matR_\iota$ in place of $\matY_\iota$.
+\end{proof}
+
+\begin{corollary}[Isomorphism of the Low-Degree Component to Standard LPN]
+\label{cor:low-deg-lpn}
+\lean{cor\_low\_deg\_lpn}
+Under Definition~\ref{def:prm}, let $\pi_{\le d^*}(f) = (c_I(f))_{|I| \le d^*} \in \FF_2^{M(d^*, m_\iota)}$ denote the vector of ANF coefficients of degree at most $d^*$, extended columnwise to polynomial vectors $\matP = (P_1, \dots, P_r)^{\top}$ by $\pi_{\le d^*}(\matP) = [\pi_{\le d^*}(P_1) \mid \dots \mid \pi_{\le d^*}(P_r)] \in \FF_2^{M(d^*, m_\iota) \times r}$. There exist public invertible unit-triangular matrices $\matL_\iota \in \mathrm{GL}_{M(d^*, m_\iota)}(\FF_2)$ for $\iota \in [c]$ such that $\bigl(\matL_\iota \pi_{\le d^*}(\matU_\iota),\allowbreak \matL_\iota \pi_{\le d^*}(\matY_\iota)\bigr)_{\iota \in [c]}$ is identically distributed to $\sum_{\iota=1}^c M(d^*, m_\iota)$ independent samples of $k$-column $\DLPN_{n, \sum_\iota M(d^*, m_\iota), p}$.
+\end{corollary}
+
+\begin{proof}[\proofof{Corollary~\ref{cor:low-deg-lpn}}]
+For each $\iota \in [c]$, every point $\vecx \in \XXX_{\le d^*} \subseteq \FF_2^{m_\iota}$ satisfies $\wt(\vecx) \le d^*$ and hence annihilates all monomials of degree $> d^*$, yielding $[\matU_\iota(\vecx)^{\top} \mid \matY_\iota(\vecx)^{\top}]_{\vecx \in \XXX_{\le d^*}} = \matG_{\XXX_{\le d^*}}^{\top}[\pi_{\le d^*}(\matU_\iota) \mid \pi_{\le d^*}(\matY_\iota)]$. By Lemma~\ref{thm:triangular-lattice}(1)--(2), $\matL_\iota := \matG_{\XXX_{\le d^*}}^{\top}$ is an invertible unit lower-triangular matrix over $\FF_2$, and the rows $[\matU_\iota(\vecx)^{\top} \mid \matE_\iota(\vecx)^{\top}]_{\vecx \in \XXX_{\le d^*}}$ consist of $M(d^*, m_\iota)$ independent uniform vectors in $\FF_2^n$ and independent $\Ber(p)^k$ noise vectors.
+\end{proof}

@@ -1,0 +1,84 @@
+%!TEX root = main.tex
+\section{Technical Overview}
+\label{sec-overview}
+
+We now outline the ideas behind Product Reed--Muller LPN, its algebraic cryptanalysis, and our leveled and fully homomorphic encryption schemes over $\FF_2$.
+
+\subsection{Key Switching over Binary Fields}
+\label{subsec:ov-ks}
+
+Let $n = 2^a$, write $\vecone_n \in \FF_2^n$ for the all-ones vector, and write $\wt(\vece)$ for the Hamming weight of $\vece \in \FF_2^n$. Under a secret key matrix $\matS \in \FF_2^{n \times n}$, an evaluated ciphertext encrypting $b \in \FF_2$ is a pair $\ct = (\vecu, \vecv) \in \FF_2^n \times \FF_2^n$ whose noisy codeword encodes $b$ via the $n$-bit repetition code with bounded error weight:
+\[
+  \vecy_{\matS}(\ct) \;=\; \vecv + \matS^{\top}\vecu \;=\; b\vecone_n + \vece \pmod 2, \qquad \wt(\vece) \;\le\; \delta n < n/2.
+\]
+Decryption outputs the majority bit $\Maj_n(\vecy_{\matS}(\ct)) = \mathbf{1}\{\wt(\vecy_{\matS}(\ct)) > n/2\}$. Following the leveled key-switching blueprint~\cite{Gentry09,BV11,BGV12,GRV26}, a homomorphic gate switching from input key $\matS_{\mathrm{in}}$ to output key $\matS_{\mathrm{out}}$ is specified by an $m$-variable Boolean polynomial vector $\matF_{\matS_{\mathrm{in}}}(\vecx)$ in the input ciphertext bits and evaluation randomness $\vecrho$ that decodes the inputs, applies the gate, and writes the output bit across $n$ coordinates. Publishing the ANF coefficient matrices in $\BBB_m = \FF_2[x_1,\dots,x_m]/(x_1^2 - x_1, \dots, x_m^2 - x_m)$ of a uniform degree-$D^*$ polynomial vector $\matU$ together with
+\[
+  \matP \;=\; \matS_{\mathrm{out}}^{\top}\matU + \matF_{\matS_{\mathrm{in}}} + \matE \pmod 2
+\]
+allows a classical evaluator to compute $\ct' = (\matU(\vecx), \matP(\vecx)) \in \FF_2^{2n}$, whose noisy codeword under $\matS_{\mathrm{out}}$ is $\matF_{\matS_{\mathrm{in}}}(\vecx) + \matE(\vecx) \bmod 2$.
+
+To keep the public key free of Reed--Muller tables and avoid circular encryption of the initial key, fresh plaintexts are encrypted under a sparse-secret primal normal-form LPN public-key scheme with initial secret key $\matS_{\mathrm{init}}$~\cite{Alekhnovich03,ACPS09}. An initial key-switching key $\Kin : \matS_{\mathrm{init}} \to \matS_0$ converts fresh ciphertexts once into $2n$-bit ciphertexts under $\matS_0$ and initiates the acyclic sequence of level keys $\matS_{\mathrm{init}} \to \matS_0 \to \dots \to \matS_L$ shown in Figure~\ref{fig:arch}. Each circuit level $\tau$ provides both a direct addition key $\mathsf{K}_{\mathrm{xor},\tau} : \matS_{\tau-1} \to \matS_\tau$ ($1$ lookup) and a two-step multiplication path where each NAND gate refreshes both inputs using $\mathsf{K}_{\mathrm{ref},\tau} : \matS_{\tau-1} \to \matS_{\mathrm{mid},\tau}$ with fresh coins before querying $\mathsf{K}_{\mathrm{nand},\tau} : \matS_{\mathrm{mid},\tau} \to \matS_\tau$ once ($3$ lookups total).
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[
+    font=\scriptsize,
+    >=Latex,
+    key/.style={draw, circle, semithick, minimum size=0.92cm, inner sep=1pt, fill=white},
+    lab/.style={midway, above, inner sep=1.5pt}
+]
+  \node[key] (si) at (0, 0) {$\matS_{\mathrm{init}}$};
+  \node[key] (s0) at (2.5, 0) {$\matS_0$};
+  \node[key] (m1) at (5.0, -0.92) {$\matS_{\mathrm{mid},1}$};
+  \node[key] (s1) at (7.5, 0) {$\matS_1$};
+  \node (dots) at (9.1, 0) {$\cdots$};
+  \node[key] (sL) at (10.7, 0) {$\matS_L$};
+  \draw[->, semithick] (si) -- node[lab] {$\Kin$} node[midway, below, inner sep=1.5pt] {$n_0{+}n \to 2n$} (s0);
+  \draw[->, semithick] (s0) -- node[lab] {$\mathsf{K}_{\mathrm{xor},1}$ ($1$ lookup)} (s1);
+  \draw[->, semithick] (s0) -- node[pos=0.58, below left, inner sep=3pt] {$2\times\mathsf{K}_{\mathrm{ref},1}$} (m1);
+  \draw[->, semithick] (m1) -- node[midway, below right, inner sep=2.5pt] {$1\times\mathsf{K}_{\mathrm{nand},1}$} (s1);
+  \draw[->, semithick] (s1) -- (dots);
+  \draw[->, semithick] (dots) -- (sL);
+  \node[align=center] at (5.5, 0.84) {security proof replaces keys from right to left};
+  \draw[<-, semithick, dashed] (0.6, 0.62) -- (10.1, 0.62);
+\end{tikzpicture}
+\caption{Key graph of \SchemeLevel: $1$ XOR lookup, or $2$ refresh and $1$ NAND lookup.}
+\label{fig:arch}
+\end{figure}
+
+When the input ciphertext bits are set to zero, $\matF_{\matS_{\mathrm{in}}}$ collapses to a known constant on the randomness variables, exposing $\Coeff(\matY) = \Coeff(\matU)\matS_{\mathrm{out}} + \Coeff(\matE) \bmod 2$ (Proposition~\ref{prop:key-cascade}(1)). The core tension is now immediate: \emph{decryption correctness requires every point evaluation $E_j(\vecx)$ to be biased toward $0$, whereas key-hiding security requires the public ANF coefficients $\Coeff(E_j)$ to mask $\matS_{\mathrm{out}}$ up to full degree $D^*$.} Naive distributions fail one requirement or the other: independent Bernoulli or sparse ANF coefficients evaluate to nearly uniform bits $\Ber(1/2)$, whereas sampling $E_j$ of degree strictly below $D^*$ leaves the homogeneous top-degree equation $\pi_{D^*}(Y_j) = \pi_{D^*}(\matU)^{\top}\vecs_{\mathrm{out},j}$ noiseless and solvable by Gaussian elimination (Theorem~\ref{thm:flattening}(1)).
+
+\subsection{Product Reed--Muller Noise and Reductions}
+\label{subsec:ov-prm}
+
+To achieve biased point evaluations alongside full-degree pseudorandom coefficients, we sample each noise coordinate as a sum of products of random low-degree Reed--Muller codewords:
+\[
+  E(\vecx) \;=\; \sum_{\nu=1}^{L_{\mathrm{sum}}} \prod_{\tau=1}^{h_{\mathrm{mask}}} Q_{\nu,\tau}(\vecx) \;\in\; \RM(D^*, m), \qquad Q_{\nu,\tau} \sample \RM(d^*, m), \quad D^* = h_{\mathrm{mask}} d^*.
+\]
+Because $1 \in \RM(d^*, m)$ makes point evaluation $Q \mapsto Q(\vecx)$ a non-zero $\FF_2$-linear functional, each $Q_{\nu,\tau}(\vecx)$ is uniform over $\FF_2$, and independence across the $h_{\mathrm{mask}} L_{\mathrm{sum}}$ factors ensures that every product equals $1$ at $\vecx \in \FF_2^m$ with probability $2^{-h_{\mathrm{mask}}}$. Hence $E(\vecx) \sim \Ber(p)$ satisfies $p < 1/4$ as soon as $2^{h_{\mathrm{mask}}} \ge 8 L_{\mathrm{sum}}$, while $\Coeff(E)$ spans all monomial degrees up to $D^*$.
+
+Two structural properties of $\RM(d^*, m)$ underpin our reductions in Section~\ref{sec:hardness}. On the radius-$d^*$ Hamming ball $\XXX_{\le d^*} \subseteq \FF_2^m$, the monomial evaluation matrix is unit upper-triangular, so $\XXX_{\le d^*}$ is an information set of $\RM(d^*, m)$ on which $(E(\vecx))_{\vecx \in \XXX_{\le d^*}}$ consists of mutually independent $\Ber(p)$ bits; this yields statistical injectivity of $\vecs \mapsto (\Coeff(\matU), \Coeff(Y))$ (Lemma~\ref{thm:triangular-lattice}) and a linear isomorphism between the low-degree component $\pi_{\le d^*}$ and standard binary LPN (Corollary~\ref{cor:low-deg-lpn}). In the evaluation view, dual Reed--Muller minimum distance $2^{d^* + 1}$ implies that up to $2^{d^* + 1} - 1$ adaptive evaluation queries per table are likewise distributed identically to standard LPN (Theorem~\ref{thm:eval-query}). At the full-table level, $\FF_2$-linearity of $\RM(D^*, m)$ lets us transform any worst-case $\SPRMLPN$ instance and linear query $\pair{\vecv}{\vecs}$ across all $c$ tables simultaneously via an invertible $2 \times 2$ codeword mix over $\FF_2$, feeding Goldreich--Levin list decoding~\cite{GL89} to obtain a worst-case search to average-case decision reduction with \emph{zero} $1/M(D^*, m)$ loss in advantage (Theorem~\ref{thm:search-to-decision}).
+
+\subsection{Algebraic Cryptanalysis and Parameter Calibration}
+\label{subsec:ov-alg}
+
+Publishing all $M(D^*, m)$ ANF coefficients exposes the homogeneous degree-$D^*$ part $\pi_{D^*}(E) = \sum_{\nu=1}^{L_{\mathrm{sum}}} \alpha_{\nu,1} \wedge \cdots \wedge \alpha_{\nu, h_{\mathrm{mask}}}$ in the exterior algebra $\Lambda^*(\FF_2^m)$, where overlap terms drop below degree $D^*$ via $x_i^2 = x_i$. Against linear tests on $\pi_{D^*}$, conditioning on the first $h_{\mathrm{mask}} - 1$ exterior factors exposes a $\binom{2d^*}{d^*} \times \binom{2d^*}{d^*}$ unit-triangular system in the remaining factor, proving an unconditional bias upper bound $\bigl((h_{\mathrm{mask}} - 1)\, 2^{-\binom{2d^*}{d^*}}\bigr)^{L_{\mathrm{sum}}}$ for every non-zero top-degree linear functional (Theorem~\ref{thm:top-linear-bound}).
+
+Non-linear exterior invariants, by contrast, yield polynomial-time attacks outside our parameter regime and dictate every parameter constraint in Section~\ref{sec:cryptanalysis}. When $d^* = 2r_0 + 1$ is odd, iterating the Leibniz rule shows that each factor contributes derivatives of order at most $r_0$, forcing the partial-derivative matrix $\matM_t(\pi_{D^*}(E))$ to be rank-deficient; projecting $\matM_t(\pi_{D^*}(Y))$ onto the common right kernel of $\{\matM_t(\pi_{D^*}(U_i))\}_{i=1}^n$ isolates a left-kernel vector of $\matM_t(\pi_{D^*}(E))$ and recovers $\vecs$ in polynomial time (Theorem~\ref{thm:flattening}(2)), so we restrict to \emph{even} $d^* \ge 4$. Even for even $d^*$, every decomposable exterior product is annihilated by characteristic-two divided powers $\gamma_u$ for $u \ge 2$~\cite{Cartan54,Roby65}, yielding $\gamma_{L_{\mathrm{sum}} + 1}(\pi_{D^*}(E)) = 0$ and noiseless degree-$(L_{\mathrm{sum}} + 1)$ equations in $\vecs$ that break bounded $L_{\mathrm{sum}} = O(1)$ in polynomial time, whereas realizing the radius-$L_{\mathrm{sum}}$ Hamming ball inside $\mathrm{supp}(\Coeff(\EEE_{\RM}))$ proves that no non-zero multilinear polynomial of degree at most $L_{\mathrm{sum}}$ vanishes identically on the noise coefficients (Theorem~\ref{thm:pfaffian-lpn}). Taking $L_{\mathrm{sum}} = \Theta(\log^3 n)$ and $h_{\mathrm{mask}} = \ceil{\log L_{\mathrm{sum}}} + 3$ raises divided-power linearization to $2^{\Theta(L_{\mathrm{sum}}(\log n + D^*))}$, while product-codeword annihilators $\prod_{\nu=1}^{L_{\mathrm{sum}}}(1 + Q_{\nu,\tau_\nu})$ have degree $L_{\mathrm{sum}} d^*$ and require syzygy systems of dimension at least $2^{L_{\mathrm{sum}} d^*}$ (Proposition~\ref{prop:zero-slice}(3)), motivating our quasi-polynomial hardness exponent $\Lambda(n, d^*) = \min(L_{\mathrm{sum}} d^*, n / \log n)$ (Assumption~\ref{asm:prm}).
+
+\subsection{Low-Degree Gate Polynomials and Index Encodings}
+\label{subsec:ov-gates}
+
+To keep the table degree $D^*$ small, Section~\ref{sec:construction} exploits two algebraic mechanisms in characteristic two. By Lucas's theorem, majority on $\ell = 2^r - 1$ bits coincides with the elementary symmetric polynomial $\sigma_{2^{r-1}}$ of constant degree $h_{\mathrm{maj}} = 2^{r-1}$ (Lemma~\ref{lem:lucas-maj}), so sampling $\ell = O(1)$ coordinates reduces the error rate at constant degree, and smaller arity $\ell' = 2 h' - 1$ ($h' = 2^{r'-1} \le h_{\mathrm{maj}}/2$) suffices on refreshed inputs to NAND. Evaluating degree-$(k-1)$ polynomials over $\FF_{2^a}$ produces $k$-wise independent coordinate indices $w_{t,j}(\vecrho) \in \FF_2^a$ from $\Theta(n)$ randomness bits $\vecrho$ while keeping every index bit $\FF_2$-linear in $\vecrho$ (Lemma~\ref{lem:vandermonde}). Even on a single input in $\matF^{\mathrm{ref}}$, and likewise when both inputs of $\matF^{\mathrm{xor}}$ share $w_{t,j}(\vecrho)$, repeated secret-dependent linear factors collapse via $x^2 = x$, with disjoint seed blocks certifying exact degree $h_{\mathrm{maj}} a + 1$ (Proposition~\ref{prop:xor-deg}). In two-input $\matF^{\mathrm{nand}}$, sharing the sampled indices $w_{t,j}(\vecrho)$ across both refreshed ciphertexts additionally saves a degree-$a$ factor on intersecting subsets by pigeonhole overlap (Lemma~\ref{lem:pigeonhole-deg}), yielding
+\[
+  \deg\bigl(F^{\mathrm{ref}}_{\matS,j}\bigr) \;=\; \deg\bigl(F^{\mathrm{xor}}_{\matS,j}\bigr) \;=\; h_{\mathrm{maj}} a + 1, \qquad
+  \deg\bigl(F^{\mathrm{nand}}_{\matS_{\mathrm{mid}},j}\bigr) \;\le\; (2h' - 1) a + 2h'.
+\]
+Since $h_{\mathrm{maj}}, h' = O(1)$ and $h_{\mathrm{mask}} = \Theta(\log\log n)$ cancels in $D^* = h_{\mathrm{mask}} d^* = \Theta(\log n)$, binary index encoding yields $\log M(D^*, m) = \Theta(\log^2 n)$. Fix any constant $\delta \in (0, 1/4)$: any sampled-majority gate that succeeds with probability greater than $1/2$ on every ciphertext of error weight at most $\delta n$ requires degree $\Omega(\log n)$ when its random input is uniform on the full Boolean cube $\FF_2^{r_{\mathrm{rand}}}$ (Proposition~\ref{prop:maj-deg-lb}). In \SchemeLevelTwoB, we instead express each coordinate index via a pair of $\Theta(\sqrt{n})$-dimensional one-hot selector vectors sampled uniformly from a proper subset of that cube using $\Theta(n^{3/2})$ selector variables. Internal tables then have $\Theta(n^{3/2})$ variables in total while the entry table $\Kin$ also includes the $n_0 + n$ fresh ciphertext bits, lowering each coordinate indicator to degree $2$, the gate degree to $O(1)$, and $\log M$ at fixed $n$ (for $n_0 = n^{O(1)}$) from $\Theta(\log^2 n)$ to $\Theta(\log n \log\log n)$ (Proposition~\ref{prop:two-block}).
+
+\subsection{Key Reuse, IND-CPA Security, and Circular Security}
+\label{subsec:ov-sec}
+
+All gates at level $\tau$ share the three tables of $\evk_\tau$, so the number of tables scales with depth $L$ whereas the number of table lookups scales with circuit size $|C|$, including pass-through wires after one $\Kin$ conversion per fresh input. When evaluation keys are reused across adaptively chosen valid ciphertexts, grouping $(2^{d^* + 1} - 1)$-tuples by distinct randomness points and applying Minkowski's inequality across coordinate subsets exploits the dual distance of $\RM(d^*, m)$ to union-bound the bad-randomness probability over at most $2^{d_{\mathsf{op}} n}$ valid internal inputs simultaneously for $d_{\mathsf{op}} \in \{2, 4\}$ (Theorem~\ref{thm:univ-closure}). For \indcpa security, walking backwards from $\matS_L$ down to $\matS_0$ replaces each level's key-switching tables by uniform polynomials under $c \le 2$ $\DPRMLPN$ while all higher-level tables using that level's key as an input key are already uniform, after which normal-form $\DLPN$ hybrids replace $\pk$ and the challenge ciphertext (Theorem~\ref{thm:ind-cpa}).
+
+Without complexity leveraging, setting $n = \Theta(\csp \log \csp)$ yields our relaxed-efficiency regime with polynomial-time client operations and quasi-polynomial key generation and per-gate evaluation; under complexity leveraging, Corollary~\ref{cor:fhe-cpa}(b) sets $n = 2^{\Theta(\sqrt{\log \csp})}$ in \SchemeLevel or $n = 2^{\Theta(\log \csp / \log\log \csp)}$ in \SchemeLevelTwoB so that all algorithms run in strict polynomial time, trading smaller tables at fixed $n$ for asymptotically longer sub-polynomial ciphertexts at fixed $\csp$. Under circular / KDM security on the respective joint evaluation-key distribution (Assumption~\ref{def:circ-prm}(1) or~(2)), either alternating between two primary level keys with a constant number of tables (\SchemeFHE) or applying Gentry's bootstrapping over an $O(\log n)$-depth carry-save decryption circuit (\SchemeBoot, Proposition~\ref{prop:wallace-boot}) yields multi-hop FHE.

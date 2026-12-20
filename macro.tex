@@ -1,0 +1,90 @@
+%!TEX root = main.tex
+% Notation macros built on crypto/crypto.sty
+\newcommand{\sample}{\stackrel{{\scriptscriptstyle \mkern4mu _\$}}{\gets}}
+\newcommand{\shortsection}[1]{\smallskip\noindent{\bfseries #1}}
+\newcommand{\etal}{et al.\@\xspace}
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\xmark}{\ding{55}}
+
+\newcommand{\RM}{\mathrm{RM}}
+\newcommand{\Maj}{\mathrm{Maj}}
+\newcommand{\wt}{\mathrm{wt}}
+\newcommand{\rk}{\mathrm{rk}}
+\newcommand{\Ber}{\mathrm{Ber}}
+\newcommand{\Pf}{\mathrm{Pf}}
+\newcommand{\Ind}{\mathrm{Ind}}
+\newcommand{\Coeff}{\mathsf{Coeff}}
+\newcommand{\XOF}{\mathsf{XOF}}
+
+% Column vectors (bold lowercase via bm in crypto.sty) and matrices (bold uppercase)
+\newcommand{\vecrho}{{\ensuremath{\bm{\rho}}\xspace}}
+\newcommand{\vecxi}{{\ensuremath{\bm{\xi}}\xspace}}
+\newcommand{\vecalpha}{{\ensuremath{\bm{\alpha}}\xspace}}
+\newcommand{\vecchi}{{\ensuremath{\bm{\chi}}\xspace}}
+\newcommand{\veclambda}{{\ensuremath{\bm{\lambda}}\xspace}}
+\newcommand{\vecone}{{\ensuremath{\mathbf{1}}\xspace}}
+\newcommand{\veczero}{{\ensuremath{\mathbf{0}}\xspace}}
+\newcommand{\matZero}{{\ensuremath{\mathbf{0}}\xspace}}
+\newcommand{\matI}{{\ensuremath{\mathbf{I}}\xspace}}
+\newcommand{\matK}{{\ensuremath{\mathbf{K}}\xspace}}
+\newcommand{\vecDelta}{{\ensuremath{\bm{\Delta}}\xspace}}
+
+\newcommand{\matA}{{\ensuremath{\mathbf{A}}\xspace}}
+\newcommand{\matB}{{\ensuremath{\mathbf{B}}\xspace}}
+\newcommand{\matE}{{\ensuremath{\mathbf{E}}\xspace}}
+\newcommand{\matF}{{\ensuremath{\mathbf{F}}\xspace}}
+\newcommand{\matG}{{\ensuremath{\mathbf{G}}\xspace}}
+\newcommand{\matH}{{\ensuremath{\mathbf{H}}\xspace}}
+\newcommand{\matL}{{\ensuremath{\mathbf{L}}\xspace}}
+\newcommand{\matM}{{\ensuremath{\mathbf{M}}\xspace}}
+\newcommand{\matP}{{\ensuremath{\mathbf{P}}\xspace}}
+\newcommand{\matR}{{\ensuremath{\mathbf{R}}\xspace}}
+\newcommand{\matS}{{\ensuremath{\mathbf{S}}\xspace}}
+\newcommand{\matT}{{\ensuremath{\mathbf{T}}\xspace}}
+\newcommand{\matU}{{\ensuremath{\mathbf{U}}\xspace}}
+\newcommand{\matV}{{\ensuremath{\mathbf{V}}\xspace}}
+\newcommand{\matW}{{\ensuremath{\mathbf{W}}\xspace}}
+\newcommand{\matY}{{\ensuremath{\mathbf{Y}}\xspace}}
+
+% FHE keys, ciphertexts, and schemes
+\newcommand{\evk}{{\ensuremath{\mathsf{evk}}}\xspace}
+\newcommand{\bk}{{\ensuremath{\mathsf{bk}}}\xspace}
+\newcommand{\ct}{{\ensuremath{\mathsf{ct}}}\xspace}
+\newcommand{\Kin}{{\ensuremath{\mathsf{K}_{\mathrm{in}}}}\xspace}
+\newcommand{\Kref}{{\ensuremath{\mathsf{K}_{\mathrm{ref}}}}\xspace}
+\newcommand{\Kxor}{{\ensuremath{\mathsf{K}_{\mathrm{xor}}}}\xspace}
+\newcommand{\Knand}{{\ensuremath{\mathsf{K}_{\mathrm{nand}}}}\xspace}
+\newcommand{\Kop}{{\ensuremath{\mathsf{K}_{\mathsf{op}}}}\xspace}
+\newcommand{\Unif}{\mathcal{U}}
+\newcommand{\SLPN}{{\ensuremath{\mathsf{LPN}}}\xspace}
+\newcommand{\DLPN}{{\ensuremath{\mathsf{DLPN}}}\xspace}
+\newcommand{\SPRMLPN}{{\ensuremath{\mathsf{PRM\text{-}}\allowbreak\mathsf{LPN}}}\xspace}
+\newcommand{\DPRMLPN}{{\ensuremath{\mathsf{DPRM\text{-}}\allowbreak\mathsf{LPN}}}\xspace}
+
+\ifsubmission
+  \newcommand{\proofof}[1]{of #1}
+  \let\doendproof\endproof\renewcommand\endproof{~\hfill\qed\doendproof}
+\else
+  \newcommand{\proofof}[1]{Proof of #1}
+  \AtBeginDocument{%
+    \providecommand{\keywords}[1]{}%
+    \renewcommand{\keywords}[1]{\par\medskip\noindent\textbf{Keywords:} {\def\and{\unskip\ $\cdot$\ \ignorespaces}#1}}%
+  }
+\fi
+
+\newcommand{\SchemeLevel}{{\ensuremath{\mathsf{RM\text{-}LevelHE}}}\xspace}
+\newcommand{\SchemeLevelTwoB}{{\ensuremath{\mathsf{RM\text{-}LevelHE\text{-}2B}}}\xspace}
+\newcommand{\SchemeLHE}{{\ensuremath{\mathsf{RM\text{-}LHE}}}\xspace}
+\newcommand{\SchemeFHE}{{\ensuremath{\mathsf{RM\text{-}FHE}}}\xspace}
+\newcommand{\SchemeBoot}{{\ensuremath{\mathsf{RM\text{-}BootFHE}}}\xspace}
+
+% Lean 4 formalization badges (plain / variant / partial)
+\newcommand{\leanbadge}[3]{%
+  \leavevmode\hbox{}\hspace{0pt plus 1fill}\penalty 50\hspace{0pt plus -1fill}%
+  \tikz[baseline=(leanbox.base)]\node[
+    inner xsep=3.0pt, inner ysep=1.2pt, rounded corners=1.8pt,
+    fill=#1, draw=#2, line width=0.35pt, font=\scriptsize\normalfont
+  ] (leanbox) {#3};\xspace}
+\newcommand{\lean}[1]{\leanbadge{leanbg}{leanborder}{\textsf{Lean:}~\texttt{#1}}}
+\newcommand{\leanvariant}[1]{\leanbadge{leanvarbg}{leanvarborder}{\textsf{Lean~(variant):}~\texttt{#1}}}
+\newcommand{\leanpartial}[1]{\leanbadge{leanvarbg}{leanvarborder}{\textsf{Lean~(partial):}~\texttt{#1}}}

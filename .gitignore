@@ -1,0 +1,25 @@
+# Private review notes
+/reviews/
+
+# LaTeX build products (main.pdf is tracked)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+
+# Python and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+
+# Editor and OS files
+/.vscode/
+.DS_Store
+Thumbs.db

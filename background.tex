@@ -1,0 +1,88 @@
+%!TEX root = main.tex
+\section{Preliminaries}
+\label{sec:prelim}
+
+In this section, we fix notation, recall binary Reed--Muller codes and a modulo-$2$ identity for majority, describe $k$-wise independent coordinate sampling over $\FF_{2^a}$, and state standard definitions of binary learning parity with noise and homomorphic encryption.
+
+\subsection{Notation}
+\label{sec:notation}
+
+We write $\csp$ for the security parameter and $\log$ for the base-$2$ logarithm. For integers $a \le b$, $[a, b] = \{a, \dots, b\}$ and $[n] = \{1, \dots, n\}$. For any finite set $S$, $\binom{S}{k}$ denotes the family of $k$-element subsets of $S$, $\Unif(S)$ denotes the uniform distribution over $S$, and $x \sample S$ (or $x \leftarrow \Unif(S)$) denotes sampling $x$ uniformly from $S$; for a distribution $\mathcal{D}$, $x \leftarrow \mathcal{D}$ denotes sampling $x$ from $\mathcal{D}$. Arithmetic is over $\FF_2 = \{0, 1\}$ unless stated otherwise.
+
+Bold lowercase letters such as $\vecu, \vecv, \vece$ denote column vectors, while bold uppercase letters denote matrices such as $\matA, \matS$ or column vectors of polynomials such as $\matU, \matP$. For $\vecu \in \FF_2^n$, $u_i$ is its $i$-th entry, $\wt(\vecu)$ its Hamming weight, $\pair{\vecu}{\vecv} = \vecu^{\top}\vecv \bmod 2$, and for an index tuple $(w_1, \dots, w_\ell) \in [n]^\ell$ we write $\vecu[w_{\cdot}] = (u_{w_1}, \dots, u_{w_\ell}) \in \FF_2^\ell$. For $\matS \in \FF_2^{n_{\mathrm{in}} \times n}$, $\vecs_j$ denotes its $j$-th column, so $(\matS^{\top}\vecu)_j = \pair{\vecu}{\vecs_j}$. We write $\vecone_n$ and $\veczero_n$ for the $n$-dimensional all-ones and all-zeros vectors, $\vecone_J \in \FF_2^n$ for the indicator vector of $J \subseteq [n]$ with standard basis vectors $\vecone_{\{i\}}$, $\matI_n$ for the $n \times n$ identity matrix, and $\Ber(p)$ for the Bernoulli distribution with $\Pr[1] = p \in [0, 1/2]$.
+
+\subsection{Binary Reed--Muller Codes and Modulo-Two Majority}
+\label{subsec:prelim-rm}
+
+Every Boolean function $f : \FF_2^m \to \FF_2$ admits a unique algebraic normal form (ANF) in the multilinear quotient ring $\BBB_m = \FF_2[x_1,\dots,x_m] / (x_1^2 - x_1, \dots, x_m^2 - x_m)$:
+\[
+  f(\vecx) \;=\; \sum_{I \subseteq [m]} c_I \vecx^I, \qquad \vecx^I \;=\; \prod_{i \in I} x_i, \quad c_I \in \FF_2,
+\]
+with algebraic degree $\deg(f) = \max\{|I| : c_I = 1\}$ for $f \neq 0$ (and $\deg(0) = -\infty$). For $0 \le D \le m$, the binary Reed--Muller code $\RM(D, m)$ consists of all $f \in \BBB_m$ with $\deg(f) \le D$, identified with their truth tables in $\FF_2^{2^m}$~\cite{MS77,ASY21}; for $D > m$, we set $\RM(D, m) = \BBB_m$ and $M(D, m) = 2^m$. For $0 \le D \le m$, $\RM(D, m)$ has block length $2^m$, dimension $M(D, m) = \sum_{j=0}^D \binom{m}{j}$, and minimum distance $2^{m-D}$, so every non-zero $f \in \RM(D, m)$ satisfies $\Pr_{\vecx \sample \FF_2^m}[f(\vecx) = 1] \ge 2^{-D}$. For $0 \le D < m$, the dual code is $\RM(D, m)^{\perp} = \RM(m - D - 1, m)$, of minimum distance $2^{D+1}$, so the evaluations of $Q \sample \RM(D, m)$ at any at most $2^{D+1} - 1$ distinct points are mutually independent uniform bits~\cite{MS77}. We represent a polynomial vector $\matP = (P_1, \dots, P_n)^{\top} \in \RM(D, m)^n$ by its ANF coefficient matrix, or \emph{coefficient table}, $\Coeff(\matP) = [\Coeff(P_1) \mid \dots \mid \Coeff(P_n)] \in \FF_2^{M(D, m) \times n}$, so $\Coeff(\matS^{\top}\matU) = \Coeff(\matU)\matS$, and evaluate $\matP(\vecx)$ in $O(n M(D, m))$ bit operations. We call $M(D, m)$ the \emph{size} of the table. For $g \in \BBB_m$ and $\AAA \subseteq [m]$, $g|_{\AAA} \in \BBB_{|\AAA|}$ denotes the restriction of $g$ obtained by setting $x_i = 0$ for all $i \notin \AAA$, and $\pi_D(g)$ denotes its homogeneous degree-$D$ part, identified with $\sum_{|I|=D} c_I e_I$ in the exterior degree-$D$ space $\Lambda^D(\FF_2^m)$ with basis elements $e_I = \bigwedge_{i \in I} e_i$ for $I \in \binom{[m]}{D}$.
+
+For $\vecy \in \FF_2^k$ let $\Maj_k(\vecy) = \mathbf{1}\{\wt(\vecy) > k/2\}$, and let $\sigma_d(\vecy) = \sum_{A \subseteq [k],\, |A| = d} \prod_{t \in A} y_t$ denote the elementary symmetric polynomial of degree $d$.
+
+\begin{lemma}[Majority as a Symmetric Polynomial]
+\label{lem:lucas-maj}
+\lean{lem\_lucas\_maj}
+For any integer $r \ge 1$ with $\ell = 2^r - 1$ and $h_{\mathrm{maj}} = 2^{r-1}$, every $\vecy \in \FF_2^\ell$ satisfies $\Maj_\ell(\vecy) = \sigma_{h_{\mathrm{maj}}}(\vecy)$. In particular, $\deg(\Maj_\ell) = 2^{r-1}$.
+\end{lemma}
+
+\begin{proof}[\proofof{Lemma~\ref{lem:lucas-maj}}]
+For $w = \wt(\vecy) < 2^r$ we have $\sigma_{2^{r-1}}(\vecy) = \binom{w}{2^{r-1}} \bmod 2$. By Lucas's theorem this equals bit $r - 1$ of the binary expansion of $w$, which is $1$ if and only if $w \ge 2^{r-1} = (\ell + 1)/2$.
+\end{proof}
+
+\subsection{Bounded-Independence Coordinate Sampling}
+\label{subsec:prelim-hash}
+
+We sample $k$-wise independent coordinates of $[n]$ using $O(n)$ random bits so that every bit of every sampled index is $\FF_2$-linear in the random bits. Let $n = 2^a$ with $a \ge 1$, fix an $\FF_2$-basis identifying $\FF_{2^a}$ with $\FF_2^a$, and enumerate $\FF_{2^a} = \{\theta_1, \dots, \theta_n\}$. For $k \ge 1$ and $\vecalpha = (\alpha_0, \dots, \alpha_{k-1}) \in (\FF_{2^a})^k \cong \FF_2^{k a}$, define
+\begin{equation}
+\label{eq:vandermonde}
+  w_j(\vecalpha) \;=\; \sum_{\iota=0}^{k-1} \alpha_\iota \theta_j^\iota \;\in\; \FF_{2^a} \cong \FF_2^a \qquad \text{for each } j \in [n].
+\end{equation}
+
+\begin{lemma}[Linear Index Bits and $k$-Wise Independence]
+\label{lem:vandermonde}
+\lean{lem\_vandermonde}
+For every $j \in [n]$ and bit position $\beta \in [a]$, the map $\vecalpha \mapsto w_{j,\beta}(\vecalpha)$ is a homogeneous linear form over $\FF_2^{k a}$. Hence, for every $\veci \in \FF_2^a$, the indicator $\Ind_{\veci}(w_j(\vecalpha)) = \prod_{\beta=1}^a (w_{j,\beta}(\vecalpha) + 1 + i_\beta)$ of the event $w_j(\vecalpha) = \veci$ has degree at most $a$ in $\vecalpha$. For $\vecalpha \sample \FF_2^{k a}$, the indices $(w_1(\vecalpha), \dots, w_n(\vecalpha))$ are uniform and $\min(k, n)$-wise independent.
+\end{lemma}
+
+\begin{proof}[\proofof{Lemma~\ref{lem:vandermonde}}]
+In $\FF_{2^a}$, field addition coincides with bitwise XOR over $\FF_2^a$, and multiplication of each seed coefficient $\alpha_\iota \in \FF_{2^a}$ by the public constant $\theta_j^\iota \in \FF_{2^a}$ is an $\FF_2$-linear endomorphism of $\FF_2^a$ with zero constant term. Consequently, every bit coordinate $w_{j,\beta}(\vecalpha)$ in~\eqref{eq:vandermonde} for $\beta \in [a]$ is a homogeneous linear form of degree $1$ in the $k a$ binary variables of $\vecalpha$, implying $\deg(\Ind_{\veci}(w_j(\vecalpha))) \le a$. Finally, for any $k' = \min(k, n)$ distinct coordinates $j_1, \dots, j_{k'} \in [n]$, the $k' \times k$ Vandermonde matrix $(\theta_{j_u}^\iota)_{u \in [k'],\, 0 \le \iota < k}$ has full row rank $k'$ over $\FF_{2^a}$, so $(w_{j_1}(\vecalpha), \dots, w_{j_{k'}}(\vecalpha))$ is uniform over $(\FF_{2^a})^{k'}$ as $\vecalpha \sample \FF_2^{k a}$.
+\end{proof}
+
+\subsection{Learning Parity with Noise and Homomorphic Encryption}
+\label{subsec:prelim-defs}
+
+We recall search and decisional binary learning parity with noise~\cite{Alekhnovich03,ACPS09} and define public-key leveled and fully homomorphic encryption. Throughout, quantum algorithms may be uniform or non-uniform polynomial-size quantum circuit families with classical advice; our single-invocation reductions in Lemma~\ref{lem:column} and Theorem~\ref{thm:ind-cpa} also hold against a single copy of quantum advice.
+
+\begin{definition}[Binary Learning Parity with Noise]
+\label{def:lpn}
+\lean{SLPN, DLPNReal, NormalFormDLPNReal, MultiColDLPNReal}
+Let $n, N \ge 1$ be positive integers and let $p \in (0, 1/2)$ be a noise rate. Let $\vecs \in \FF_2^n$ be a secret vector. The \emph{search binary LPN problem} $\SLPN_{n, N, p}$ requires an adversary to recover $\vecs$ given $(\matA, \vecy) \in \FF_2^{N \times n} \times \FF_2^N$ where $\matA \leftarrow \Unif(\FF_2^{N \times n})$, $\vece \leftarrow \Ber(p)^N$, and $\vecy = \matA\vecs + \vece \bmod 2$.
+
+The \emph{decisional binary LPN problem} $\DLPN_{n, N, p}$ requires an adversary to distinguish whether $(\matA, \vecy) \in \FF_2^{N \times n} \times \FF_2^N$ is drawn from the LPN distribution $(\matA, \matA\vecs + \vece \bmod 2)$ with independent $\matA \leftarrow \Unif(\FF_2^{N \times n})$, $\vecs \leftarrow \Unif(\FF_2^n)$, and $\vece \leftarrow \Ber(p)^N$, or from the uniform distribution $\Unif(\FF_2^{N \times n}) \times \Unif(\FF_2^N)$. In the \emph{normal-form} variant, $\vecs$ is drawn from $\Ber(p)^n$ instead of $\Unif(\FF_2^n)$~\cite{ACPS09}. In the \emph{$k$-column} variant ($k \ge 1$), $(\matA, \matY) \in \FF_2^{N \times n} \times \FF_2^{N \times k}$ is drawn either from $(\matA, \matA\matS + \matE \bmod 2)$ with independent $\matA \leftarrow \Unif(\FF_2^{N \times n})$, $\matS \leftarrow \Unif(\FF_2^{n \times k})$, and $\matE \leftarrow \Ber(p)^{N \times k}$, or from $\Unif(\FF_2^{N \times n}) \times \Unif(\FF_2^{N \times k})$.
+\end{definition}
+
+\begin{assumption}[Sub-Exponential Low-Noise Binary LPN]
+\label{asm:lpn}
+\leanvariant{SubexpLowNoiseLPNAssumption}
+There exist constants $\epsilon_0 \in (0, 1/2]$ and $\eta_0 > 0$ such that for all integers $n_0 \ge 1$ and $N \le 3 n_0$ at noise rate $p_0 = 1/(4\sqrt{n_0})$, every quantum algorithm running in time $T$ solves $\DLPN_{n_0, N, p_0}$ with advantage at most $(T + 1) \cdot 2^{-\eta_0 n_0^{\epsilon_0}}$.
+\end{assumption}
+
+Assumption~\ref{asm:lpn} is the low-noise binary LPN assumption introduced for public-key encryption by Alekhnovich~\cite{Alekhnovich03} and studied in the sub-exponential regime by Yu and Steinberger~\cite{YS16} and Yu \etal~\cite{YZW19}. Because $n_0$ random samples are noise-free with probability $(1 - p_0)^{n_0} = 2^{-\Theta(\sqrt{n_0})}$, the exponent satisfies $\epsilon_0 \le 1/2$. At $\epsilon_0 = 1/2$, Grover search over low-weight subsets of $N \le 3 n_0$ samples bounds $\eta_0 \le (3 - \sqrt{6})/(4\ln 2) \approx 0.199$ (and $\le (2 - \sqrt{2})/(4\ln 2) \approx 0.211$ for $N \le 2 n_0 + o(n_0)$).
+
+\begin{definition}[Leveled and Fully Homomorphic Encryption]
+\label{def:lhe}
+\leanvariant{LeveledHESpec, RelaxedLeveledHESpec, MultiHopFHESpec}
+A public-key leveled homomorphic encryption scheme over $\FF_2$ consists of four algorithms $\KeyGen(\onesec, 1^L) \to (\pk, \evk, \sk)$, $\Enc(\pk, b) \to \ct$ for $b \in \FF_2$, $\Eval(\evk, C, \ct_1, \dots, \ct_\mu) \to \ct_C$, and $\Dec(\sk, \ct) \to \hat{b} \in \FF_2$, satisfying the following properties for every polynomial depth bound $L = L(\csp)$ and every polynomial circuit-size bound $S = S(\csp)$:
+\begin{itemize}
+  \item \emph{Correctness:} for all Boolean circuits $C : \FF_2^\mu \to \FF_2$ of depth at most $L(\csp)$ and size $|C| \le S(\csp)$ and all $\vecb = (b_1, \dots, b_\mu) \in \FF_2^\mu$, over $(\pk, \evk, \sk) \leftarrow \KeyGen(\onesec, 1^L)$, $\ct_\iota \leftarrow \Enc(\pk, b_\iota)$ for $\iota \in [\mu]$, and $\ct_C \leftarrow \Eval(\evk, C, \ct_1, \dots, \ct_\mu)$, both $\Pr[\Dec(\sk, \ct_1) \neq b_1]$ and $\Pr[\Dec(\sk, \ct_C) \neq C(\vecb)]$ are $\negl(\csp)$.
+  \item \emph{Compactness:} there exists a fixed polynomial $p_{\mathrm{ct}}$, independent of $L$ and $S$, such that $|\ct_C| \le p_{\mathrm{ct}}(\csp)$ and $\Dec(\sk, \ct_C)$ runs in time at most $p_{\mathrm{ct}}(\csp)$.
+  \item \emph{Efficiency:} $\KeyGen(\onesec, 1^L)$ runs in time $\poly(\csp, L)$, $\Enc(\pk, b)$ runs in time $\poly(\csp)$, and circuit evaluation $\Eval(\evk,\allowbreak C,\allowbreak \ct_1, \dots, \ct_\mu)$ runs in time $\poly(\csp, L, \mu, |C|)$.
+  \item \emph{Security:} \indcpa security holds against every quantum adversary running in time $\poly(\csp)$ given $(\pk, \evk)$.
+\end{itemize}
+A \emph{fully homomorphic encryption} (FHE) scheme omits $1^L$ from $\KeyGen(\onesec) \to (\pk, \evk, \sk)$ and evaluates Boolean circuits $C$ of every polynomial size and depth; it is \emph{multi-hop} if outputs of $\Eval$ may be fed back into subsequent $\Eval$ calls across unbounded cumulative depth.
+\end{definition}
+
+When $n$ is chosen polynomial in $\csp$ without complexity leveraging (Corollary~\ref{cor:fhe-cpa}(a)), we refer to the resulting guarantee as \emph{relaxed-efficiency} leveled homomorphic encryption: it retains the correctness and compactness properties of Definition~\ref{def:lhe} with $|\pk|$, $\Enc$, $|\ct_C|$, and $\Dec$ running in time $\poly(\csp)$, while replacing polynomial-time server efficiency by quasi-polynomial $\KeyGen$ running in time $(L + 1) \cdot 2^{\Theta(\log^2 \csp)}$ or $(L + 1) \cdot 2^{\Theta(\log \csp \log\log \csp)}$ and per-gate $\Eval$ at level $\tau$ running in time $2^{\Theta(\log^2 \csp)}$ or $2^{\Theta(\log \csp \log\log \csp)}$, and requiring \indcpa security against quantum adversaries running in time $\poly(\csp, |\evk|)$.

@@ -1,0 +1,91 @@
+%!TEX root = main.tex
+\section{Concrete Parameters and Implementation}
+\label{sec:eval}
+
+In this section, we instantiate concrete parameter sets to quantify explicit evaluation-key sizes and homomorphic gate costs, benchmark the client-side algorithms, verify our full-ANF evaluator and algebraic attack predictions on small instances, and provide concrete targets for cryptanalysis of $\SPRMLPN$ and $\DPRMLPN$. Every attack figure below is an analytical cost estimate of the concrete attacks analyzed in Section~\ref{sec:cryptanalysis}, not a deduction from Assumption~\ref{asm:prm}, whose asymptotic constant $\eta$ is unspecified. As in Gupte \etal~\cite{GRV26}, the crossover parameters are galactic.
+
+\subsection{Setup and Cost Estimators}
+\label{subsec:eval-setup}
+
+In this subsection, we describe our implementation and analytical attack estimators. We implement public-key generation, encryption, decryption, the full-ANF gate evaluator, and all parameter and attack-cost calculators in Python~\ResBenchPython{} and NumPy~\ResBenchNumpy{} using bit-packed 64-bit words and SHAKE-256 expansion of $\matA_0$ from $32$-byte seeds. Single-threaded timings (\texttt{OMP\_NUM\_THREADS=1}) were collected on an \ResBenchCpu{} with \ResBenchRamGib\,GiB of RAM under \ResBenchOs{}. We discard warm-up runs, execute $3$ to $5$ measured trials for key generation and $31$ to $101$ trials for $\Enc$, $\Dec$, and small-scale $\Eval$, checking each measured encryption, decryption, and evaluation using the last generated key set, and report medians and interquartile ranges (IQR).
+
+For $n = 2^a$, we follow Section~\ref{sec:construction} directly without ad-hoc tuning: $h_{\mathrm{maj}} = 8$ ($\ell = 15$), $h' = 4$ ($\ell' = 7$), $\delta_{\mathrm{mid}} = 3/16$, $\delta_{\mathrm{inv}} = 15/64$, $L_{\mathrm{sum}} = \ceil{a^3/4}$, $h_{\mathrm{mask}} = \ceil{\log L_{\mathrm{sum}}} + 3$, $d^*$ from~\eqref{eq:dstar}, $d^*_{\mathrm{2blk}} \in \{4, 8\}$ from Proposition~\ref{prop:two-block}, $k_{\mathrm{maj}} = \ceil{8n / (15a)}$, and $k_{\mathrm{nand}} = \ceil{8n / (7a)}$. All reported key storage sizes use seeded $\matA_0$ and $\matU$ ($n M(D^*, m_{\mathsf{op}})/8 + 32$ bytes per table) under the random-oracle seed compression noted in Section~\ref{subsec:ct-crs}. Table~\ref{tab:concrete-128} evaluates key sizes and gate costs directly from the closed-form formulas of Section~\ref{sec:construction}, recorded as current derived records alongside our archived timing summaries, counting one binary multiply-accumulate (MAC) per coefficient term in $(\Coeff(\matU_{\mathsf{op}}), \Coeff(\matP_{\mathsf{op}}))$ and excluding monomial construction and seed expansion: $2n M(D^*, m_{\mathrm{xor}})$ coefficient MACs for one addition and $2n(2 M(D^*, m_{\mathrm{ref}}) + M(D^*, m_{\mathrm{nand}}))$ coefficient MACs for one multiplication across two refreshes and one raw NAND. For BKW on zero-ciphertext evaluations we evaluate $\min_{b \ge 2} n \max(b \, 2^{n/b}, a(1 - 2p)^{-2^b})$ classically and its square root quantumly~\cite{BKW03}, conservatively granting unlimited independent samples and taking a full quantum square root of table work. For public-key and evaluation-key decoding we evaluate multi-target Stern and quantum Grover--Stern information-set decoding for Bernoulli noise~\cite{Stern89,KT17} across $2^{m_t} \le n$ targets, dividing quantum iterations by $\sqrt{n}$ and underestimating sparse-secret decoding on $\pk$.
+
+\subsection{Key Sizes, Attack Costs, and Client Timings}
+\label{subsec:eval-128}
+
+Because $\pk$ contains no Reed--Muller polynomial and $\matS_{\mathrm{init}}$ is sparse, public-key generation, encryption, and decryption depend only on $(n, n_0)$ and remain fast on a single CPU core. Table~\ref{tab:client-bench} reports public-key sizes, fresh and evaluated ciphertext sizes, measured Python median timings, and classical and quantum decoding costs $T_{\pk}$ against $\pk$: here client $\pk$ gen.\ times sampling $(\pk, \matS_{\mathrm{init}})$ together with the $n \times n$ final decryption key $\matS_L$ ($\ResClTierSkKib$\,KiB or $\ResPqTierSkMib$\,MiB) without $\evk$, $\Enc$ times fresh $(n_0 + n)$-bit encryption under the last generated key set while checking fresh decryption outside the timer, and $\Dec$ (eval.\ $\ct$) times majority decryption under $\matS_L$ on synthetic $2n$-bit evaluated ciphertexts injected with $\floor{0.10 n}$ errors. The corresponding timing IQRs are $\ResClTierKgIqrSec$\,s, $\ResClTierEncIqrMs$\,ms, and $\ResClTierDecIqrMs$\,ms at $n = 2^{11}$ and $\ResPqTierKgIqrSec$\,s, $\ResPqTierEncIqrMs$\,ms, and $\ResPqTierDecIqrMs$\,ms at $n = 2^{12}$.
+
+\begin{table}[!ht]
+\centering
+\caption{Client key sizes, ciphertext sizes, single-threaded timings, and public-key attack costs.}
+\label{tab:client-bench}
+\footnotesize
+\setlength{\tabcolsep}{0pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llrrrrrrrr@{}}
+\toprule
+ & & & & & \multicolumn{3}{c}{Median time} & \multicolumn{2}{c}{$\log_2 T_{\pk}$} \\
+\cmidrule(lr){6-8}\cmidrule(l){9-10}
+$n$ & $n_0$ & $|\pk|$ & $|\ct_0|$ & $|\ct_{\mathrm{eval}}|$ & $\pk$ gen.\ (s) & $\Enc$ (ms) & $\Dec$ (eval.\ $\ct$, ms) & Classical & Quantum \\
+\midrule
+$2^{11}$ & $2^{17}$ & \ResClTierPkMib\,MiB & \ResClTierFreshCtKib\,KiB & \ResClTierCtBytes\,B & \ResClTierKgSec & \ResClTierEncMs & \ResClTierDecMs & \ResTElevenLZeroCl & \ResTElevenLZeroPq \\
+$2^{12}$ & $2^{19}$ & \ResPqTierPkMib\,MiB & \ResPqTierFreshCtKib\,KiB & \ResPqTierCtKib\,KiB & \ResPqTierKgSec & \ResPqTierEncMs & \ResPqTierDecMs & \ResTTwelveLZeroCl & \ResTTwelveLZeroPq \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Table~\ref{tab:concrete-128} compares per-level evaluation-key sizes, homomorphic multiplication coefficient-MAC counts, and the minimum quantum attack costs $T_{\pk}$ against $\pk$ and $T_{\evk}$ against $\evk_\tau$ across five dimensions spanning two regimes, with addition coefficient-MAC counts matching multiplication within $1.0$ bit:
+\begin{itemize}
+  \item \emph{Client parameters} ($n \in \{2^{11}, 2^{12}\}$): on $\evk_\tau$, quantum Stern decoding and quantum BKW cost $2^{\ResTElevenPqIsd}$ and $2^{\ResTElevenPqBkw}$ at $a = 11$, and $2^{\ResTTwelvePqIsd}$ and $2^{\ResTTwelvePqBkw}$ at $a = 12$, while divided-power linearization requires at least $\binom{n}{L_{\mathrm{sum}} + 1} \approx 2^{\ResTElevenDpBits}$ and $2^{\ResTTwelveDpBits}$ linearized variables. Because $|\evk_\tau| > 2^{837}$ bytes ($\log_2 |\evk_\tau| \approx \ResTElevenEvkTwoBAcyc$ at $a = 11$) exceeds these attack costs, $a \in \{11, 12\}$ benchmark only the public-key encryption layer in Table~\ref{tab:client-bench}. Conditioned on a good key-generation event in Theorem~\ref{thm:univ-closure} with $\kappa = 128$ at $a = 12$, the universal failure bound for one composite $\mathsf{EvalNAND}$ gate is below $2^{-\ResTTwelveUMulBin}$ in \SchemeLevel and below $2^{-\ResTTwelveUMulTwoB}$ in \SchemeLevelTwoB at $d^*_{\mathrm{2blk}} = 8$, excluding entry conversion $\Kin$ and circuit-wide union bounds.
+  \item \emph{Crossover parameters} ($n \in \{2^{15}, 2^{16}, 2^{17}\}$ with $n_0 = 2^{2a - 4}$): the minimum quantum cost $\min(T_{\pk}, T_{\evk})$ first exceeds both $|\evk_\tau|$ and $|\Kin|$ (approximately $2^{\ResTFifteenKinTwoBAcyc}$ bytes) for \SchemeLevelTwoB at $d^*_{\mathrm{2blk}} = 4$ when $a = 15$, exceeds $|\evk_\tau|$ across all three columns when $a = 16$, and exceeds every key including $|\Kin|$ of size approximately $2^{\ResTSeventeenKinBin}$ bytes, where $|\pk| = \ResTSeventeenPkTib$\,TiB and $|\ct_{\mathrm{eval}}| = \ResTSeventeenCtKib$\,KiB, when $a = 17$. Two-block index encoding at $d^*_{\mathrm{2blk}} = 8$ becomes smaller than binary index encoding only at larger dimensions where $\Theta(\log n \log\log n)$ drops below $\Theta(\log^2 n)$. Because $\log_2 T_{\evk} / \log_2 |\evk_\tau| \approx 2.1$ for \SchemeLevel at $a = 17$ rather than a super-polynomial ratio, $a = 17$ marks the heuristic crossover scale rather than an instantiation of Definition~\ref{def:lhe}.
+\end{itemize}
+
+\begin{table}[!ht]
+\centering
+\caption{Per-level evaluation-key sizes, multiplication coefficient MACs, and minimum quantum attack costs.}
+\label{tab:concrete-128}
+\footnotesize
+\setlength{\tabcolsep}{0pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrrrrrr@{}}
+\toprule
+ & & & & \multicolumn{3}{c}{$\log_2 |\evk_\tau|$ (bytes)} & \multicolumn{3}{c}{$\log_2$ mult.\ MACs} & \multicolumn{2}{c}{$\log_2$ quantum cost} \\
+\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(l){11-12}
+$n$ & $L_{\mathrm{sum}}$ & $h_{\mathrm{mask}}$ & $d^*$ & Binary & 2-blk ($4$) & 2-blk ($8$) & Binary & 2-blk ($4$) & 2-blk ($8$) & $T_{\pk}$ & $T_{\evk}$ \\
+\midrule
+$2^{11}$ & \ResTElevenLSum & \ResTElevenHMask & \ResTElevenDStar & \ResTElevenEvkBin & \ResTElevenEvkTwoBAcyc & \ResTElevenEvkTwoBUniv & \ResTElevenMulBin & \ResTElevenMulTwoBAcyc & \ResTElevenMulTwoBUniv & \ResTElevenLZeroPq & \ResTElevenPqIsd \\
+$2^{12}$ & \ResTTwelveLSum & \ResTTwelveHMask & \ResTTwelveDStar & \ResTTwelveEvkBin & \ResTTwelveEvkTwoBAcyc & \ResTTwelveEvkTwoBUniv & \ResTTwelveMulBin & \ResTTwelveMulTwoBAcyc & \ResTTwelveMulTwoBUniv & \ResTTwelveLZeroPq & \ResTTwelvePqBkw \\
+\midrule
+$2^{15}$ & \ResTFifteenLSum & \ResTFifteenHMask & \ResTFifteenDStar & \ResTFifteenEvkBin & \ResTFifteenEvkTwoBAcyc & \ResTFifteenEvkTwoBUniv & \ResTFifteenMulBin & \ResTFifteenMulTwoBAcyc & \ResTFifteenMulTwoBUniv & \ResTFifteenLZeroPq & \ResTFifteenPqBkw \\
+$2^{16}$ & \ResTSixteenLSum & \ResTSixteenHMask & \ResTSixteenDStar & \ResTSixteenEvkBin & \ResTSixteenEvkTwoBAcyc & \ResTSixteenEvkTwoBUniv & \ResTSixteenMulBin & \ResTSixteenMulTwoBAcyc & \ResTSixteenMulTwoBUniv & \ResTSixteenLZeroPq & \ResTSixteenPqBkw \\
+$2^{17}$ & \ResTSeventeenLSum & \ResTSeventeenHMask & \ResTSeventeenDStar & \ResTSeventeenEvkBin & \ResTSeventeenEvkTwoBAcyc & \ResTSeventeenEvkTwoBUniv & \ResTSeventeenMulBin & \ResTSeventeenMulTwoBAcyc & \ResTSeventeenMulTwoBUniv & \ResTSeventeenLZeroPq & \ResTSeventeenPqBkw \\
+\bottomrule
+\end{tabular*}
+\vspace{2pt}
+\raggedright\scriptsize\emph{Note:} 2-blk ($4$), ($8$): \SchemeLevelTwoB at $d^*_{\mathrm{2blk}} \in \{4, 8\}$; $n_0 = 2^{17}, 2^{19}$ ($a = 11, 12$) and $2^{2a-4}$ ($a \ge 15$).
+\end{table}
+
+Gupte \etal~\cite{GRV26} likewise obtain galactic complexity-leveraged parameters: their provable theorem conditions first hold near $\log\log \csp \approx 400$ outside finite exceptional intervals above it for their classical DCR and LPN scheme, and for all $\csp \ge 2^{2^{2.4 \cdot 10^{30}}}$, starting near $2^{2^{2.9 \cdot 10^{29}}}$, for their quantum-evaluated group-action scheme. Because those thresholds mark where asymptotic reduction proofs take effect whereas our $a = 17$ crossover compares explicit table sizes against known attack estimates, the two thresholds are not directly comparable, and practical homomorphic encryption remains the domain of lattice constructions~\cite{BGV12,GSW13,CGGI16}.
+
+\subsection{Small-Scale Full-ANF and Cryptanalysis Verification}
+\label{subsec:toy-proto}
+
+Because cryptographic evaluation keys exceed $2^{837}$ bytes, we verify materialized toy gate-table integration and our algebraic degree predictions on tiny, insecure dimensions. Table~\ref{tab:proto-n4} reports single-threaded timings and trial counts at $n = 4$ with $a = 2$, $h_{\mathrm{maj}} = 2$, $h' = 1$, $h_{\mathrm{mask}} = 6$, $L_{\mathrm{sum}} = 1$, and $D^* = 6$ (seed $20260601$). To isolate gate-table evaluation on $8$-bit toy ciphertexts, this harness samples a uniform $4 \times 4$ secret key $\matS_0$ and a $64 \times 4$ matrix $\matA_0$ ($|\pk| = \ResProtoPkBytes$\,B) at noise rate $p_0 = 0.015$ without adding $(\vece_u, \vece_v)$ or applying $\Kin$, uses tie-breaking $\wt(\vecy) \ge 2$ in $\Dec$ on fresh toy ciphertexts, and broadcasts one sampled gate bit across the $4$ output columns before adding independent column masks. In Table~\ref{tab:proto-n4}, $\KeyGen$ ($1$ lvl) times generating the toy public key, secret matrices, and three level~$1$ tables, whose three level~$1$ tables serialize to $\ResProtoEvkKib$\,KiB compressed, while level~$2$ $\Kref$ and $\Knand$ are built outside the timer on the last generated key set for the depth-$2$ circuit $(b_0 \xor b_1) \wedge (b_2 \xor b_3)$, totaling $\ResProtoEvkTwoLvlKib$\,KiB compressed across all five tables. Using that last generated key set, $\mathsf{EvalAdd}$ evaluates $\ResProtoMXor$ monomials and $\mathsf{EvalMul}$ evaluates $\ResProtoMMulTot$ monomials across two refresh lookups and one NAND lookup. These toy parameters are intentionally degenerate: $L_{\mathrm{sum}} = 1$ is broken by $\gamma_2$, and $h' = 1$ omits NAND noise reduction. Across $\ResProtoTrials$ trials on the fixed toy key set and seed, $\ResProtoAddCorrect/\ResProtoTrials$ additions, $\ResProtoMulCorrect/\ResProtoTrials$ multiplications, and $\ResProtoCktCorrect/\ResProtoTrials$ depth-$2$ evaluations decrypted correctly, and none of the $303$ evaluated outputs produced a majority tie $\wt(\vecy) = 2$.
+
+\begin{table}[!ht]
+\centering
+\caption{Single-threaded timings and accuracy of materialized toy gate tables at $n = 4$.}
+\label{tab:proto-n4}
+\footnotesize
+\setlength{\tabcolsep}{0pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+Metric & $\KeyGen$ ($1$ lvl) & $\Enc$ & $\Dec$ (fresh toy $\ct$) & $\mathsf{EvalAdd}$ & $\mathsf{EvalMul}$ & Depth-$2$ circuit \\
+\midrule
+Median (ms) & \ResProtoKgMs & \ResProtoEncMs & \ResProtoDecMs & \ResProtoAddMs & \ResProtoMulMs & \ResProtoCktMs \\
+IQR (ms) & \ResProtoKgIqrMs & \ResProtoEncIqrMs & \ResProtoDecIqrMs & \ResProtoAddIqrMs & \ResProtoMulIqrMs & \ResProtoCktIqrMs \\
+Correct / trials & \text{--} & \ResProtoEncCorrect/\ResProtoTrials & \ResProtoDecCorrect/\ResProtoTrials & \ResProtoAddCorrect/\ResProtoTrials & \ResProtoMulCorrect/\ResProtoTrials & \ResProtoCktCorrect/\ResProtoTrials \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Exact $2^m$-point Boolean M\"obius transforms confirm the degree collapse $\deg(F^{\mathrm{xor}}) = h_{\mathrm{maj}} a + 1 \in \{5, 7, 9\}$ of Proposition~\ref{prop:xor-deg} for $(a, h_{\mathrm{maj}}) \in \{(2, 2), (3, 2), (2, 4)\}$ and the divided-power annihilation $\gamma_{L_{\mathrm{sum}}+1}(\pi_{D^*}(E)) = 0$ of Theorem~\ref{thm:pfaffian-lpn} for $L_{\mathrm{sum}} \in \{1, 2, 3\}$, while $\gamma_2$ is non-zero on roughly half of tested top-degree coefficients at $L_{\mathrm{sum}} = 2$. Under our arrival-time carry-save scheduler for Proposition~\ref{prop:wallace-boot}, the estimated Boolean decryption depths are $L_{\mathrm{boot}} = \ResBootDepthSixtyFour, \ResBootDepthTwoFiftySix, \ResBootDepthTen, \ResBootDepthEleven$ at $n = 64, 256, 1{,}024, 2{,}048$. These arrival-time estimates refer to a separate schedule from the formal Lean circuit, which uses a fixed, padded grid schedule with depths $59, 73, 87,$ and $91$ at these four dimensions, while an independent gate-level carry-save comparator tested directly on unencrypted $n$-bit phase vectors matched strict majority across $200/200$ trials at each $n \in \{64, 256, 1{,}024, 2{,}048\}$. At $n = 1{,}024$ under $(L_{\mathrm{sum}}, h_{\mathrm{mask}}) = (\ResFheDeepLSum, \ResFheDeepHMask)$ (seed $20261290$), simulating a $\ResFheDeepLayers$-gate chain of $\ResFheDeepNandGates$ NAND and $\ResFheDeepXorGates$ XOR gates starting from a boundary-weight ciphertext, injecting $2{,}457$ additional boundary-weight ciphertexts as second operands, and reusing the running ciphertext as both operands at the remaining $1{,}639$ gates used $\ResFheDeepTotalCalls$ table calls including $\ResFheDeepRefCalls$ refreshes. Across the $\ResFheDeepLayers$ gate outputs, error weights had mean $\ResFheDeepMeanErr$ and maximum $\ResFheDeepMaxErr \le \delta_{\mathrm{inv}} n = \ResGtRadius$ with $\ResFheDeepWrong$ decryption failures, compared to mean $76.77$ and maximum $112$ under a legacy $(20, 8)$ configuration. This simulation draws fresh marginal mask noise on each call and therefore does not test cross-query correlations of a fixed materialized table. Small-scale annihilator and syzygy tests at $d^* \in \{2, 4\}$ likewise confirm that non-trivial noise annihilators and $\ker(\Phi_{\mathrm{syz}})$ rank separation first appear precisely at the predicted degree $D_{\mathrm{ann}} = L_{\mathrm{sum}} d^*$ (Proposition~\ref{prop:zero-slice}(3)).

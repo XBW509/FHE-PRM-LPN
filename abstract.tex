@@ -1,0 +1,20 @@
+%!TEX root = main.tex
+\begin{abstract}
+Fully homomorphic encryption (FHE) for Boolean circuits with a classical evaluator is known from lattice assumptions, starting with Gentry (STOC 2009) and Brakerski, Gentry, and Vaikuntanathan (ITCS 2012), from subset sum at lattice-reducible densities, and from indistinguishability obfuscation. Beyond lattices and obfuscation, Gupte, Ragavan, and Vaikuntanathan (2026) construct leveled and fully homomorphic encryption for exact Boolean circuits, meaning Boolean outputs without numerical approximation error up to negligible decryption failure, from established assumptions via either composite residuosity with a classical evaluator, which is not post-quantum, or group-action Diffie--Hellman, which requires a quantum evaluator. Several earlier classical-evaluator schemes outside lattices and obfuscation relax compactness or decryption accuracy, or restrict the circuit class, such as low-degree polynomial evaluation over odd prime fields in Corrigan-Gibbs, Henzinger, Kalai, and Vaikuntanathan (EUROCRYPT 2025). Whether LPN-type assumptions over $\FF_2$ can support arbitrary-depth exact Boolean homomorphic evaluation with compact ciphertexts, a classical evaluator, and plausible post-quantum security has remained open.
+
+In this paper, we formalize a structured-noise binary learning assumption on public coefficient tables called Product Reed--Muller LPN (PRM-LPN). We show that in restricted views, namely bounded evaluation queries and low-degree polynomial components, PRM-LPN is equivalent to standard binary LPN. When the full Reed--Muller coefficient matrices are public, we do not know how to base PRM-LPN on standard binary LPN. Instead, we provide
+\begin{enumerate}[label=(\roman*)]
+  \item polynomial-time algebraic attacks on PRM-LPN for odd factor degrees and for a bounded number of noise summands, via partial-derivative kernels and exterior divided powers, and
+  \item evidence for the quasi-polynomial hardness of PRM-LPN for even factor degrees and a polylogarithmic number of summands, via a worst-case search to average-case decision reduction without sample-count loss, an exponential bias bound against top-degree linear tests, and cryptanalysis of standard attacks.
+\end{enumerate}
+
+Using low-noise binary LPN for fresh encryption and quasi-polynomial PRM-LPN for key switching, we trade established assumptions for a classical evaluator over $\FF_2$ and construct public-key homomorphic encryption:
+\begin{enumerate}[label=(\roman*)]
+  \item one-hop leveled homomorphic encryption for arbitrary polynomial depth without circular security, achieving polynomial-time algorithms and sub-polynomial ciphertexts via complexity leveraging, or relaxed efficiency without complexity leveraging where key generation and per-gate evaluation take quasi-polynomial time while encryption, decryption, and ciphertexts remain polynomial, and
+  \item multi-hop FHE for arbitrary Boolean circuits, achieving polynomial-time algorithms and sub-polynomial ciphertexts via complexity leveraging, either directly by alternating between two primary level keys or via Gentry's bootstrapping, each under circular / key-dependent message (KDM) security of the respective joint PRM-LPN evaluation-key distribution.
+\end{enumerate}
+Because known attacks exceed the size of explicit Reed--Muller evaluation keys only at galactic dimensions, our constructions serve as a theoretical feasibility result rather than a practical alternative to FHE from lattices.
+
+\keywords{Fully homomorphic encryption \and Learning parity with noise \and Reed--Muller codes \and Circular security \and Algebraic cryptanalysis}
+\end{abstract}
+\ifsubmission\clearpage\fi
