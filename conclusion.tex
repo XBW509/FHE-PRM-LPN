@@ -7,3 +7,13 @@ We introduced Product Reed--Muller LPN ($\SPRMLPN$ and $\DPRMLPN$), established 
 Our results carry substantive limitations. Every homomorphic construction relies on Assumption~\ref{asm:prm}, which is newly introduced here, and its hardness exponent $\Lambda(n, d^*) = \min(L_{\mathrm{sum}} d^*, n / \log n)$ matches the best attacks we know up to polylogarithmic factors in $d^*$, leaving a narrow complexity-leveraging margin in Corollary~\ref{cor:fhe-cpa}(b). In our constructions, achieving polynomial-time evaluation requires complexity leveraging with galactic concrete parameters, and unbounded-depth evaluation requires a circular (KDM) security assumption close to assuming security of the resulting FHE scheme.
 
 Natural open problems include proving reductions between single-table and two-table $\DPRMLPN$, establishing unconditional lower bounds against low-degree polynomial distinguishers over all ANF coefficients, deriving rigorous Gr\"obner-basis degree-of-regularity bounds for the annihilator syzygy system, compressing evaluation keys to polynomial size without complexity leveraging, and subjecting $\SPRMLPN$ and $\DPRMLPN$ to independent cryptanalysis.
+\section*{Statement on AI Use}
+
+This paper was developed, checked, and written with extensive use of AI models. The authors take full responsibility for the paper, including any errors.
+
+\paragraph{Research and models.}
+Early exploration of homomorphic encryption from binary Reed--Muller codes began on GPT-6.2 Astra and continued once GPT-6.3 Astra became available. The core Product Reed--Muller LPN formulation, algebraic cryptanalysis, and homomorphic constructions emerged on December 18, 2026 during runs on GPT-6.3 Astra, shortly before a subsequent update tightened refusals on cryptanalysis prompts and blocked further autonomous runs on that part of the work. 
+
+\paragraph{Checking.}
+
+All proofs, bounds, and concrete tables underwent multiple rounds of independent blind review on frozen PDF snapshots, and $34$ labelled items ($13$ plain, $11$ variant, and $10$ partial) are machine-checked in Lean~4 using only the standard axioms and replayed via \texttt{leanchecker}. The authors determined the research direction, structure, notation, and every revision.
