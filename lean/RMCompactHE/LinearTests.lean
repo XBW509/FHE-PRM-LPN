@@ -27,6 +27,7 @@ import Mathlib.LinearAlgebra.Dimension.Constructions
 import Mathlib.LinearAlgebra.Dimension.DivisionRing
 import Mathlib.LinearAlgebra.Dimension.Finrank
 import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
+import Mathlib.Analysis.SpecialFunctions.Log.Base
 
 noncomputable section
 
@@ -4743,5 +4744,514 @@ theorem prop_zero_slice
       refine FinDist.expect_congr _ fun E _ => congrArg charF2 ?_
       rw [dotCol_add_right, dotCol_mulVec_eq_zero hker s, zero_add]
     exact ⟨hge.trans (le_of_eq hexp_shift.symm), (le_of_eq hexp_shift).trans hle⟩
+
+
+/-! ### Elementary Combinatorial & Exponential Helpers -/
+
+lemma log_two_pos' : (0 : ℝ) < Real.log 2 :=
+  Real.log_pos (by norm_num)
+
+lemma linear_le_two_rpow (K : ℝ) :
+    ∃ x₀ : ℝ, 1 ≤ x₀ ∧ ∀ x ≥ x₀, K * x ≤ (2 : ℝ) ^ x := by
+  have hl2 : 0 < Real.log 2 := log_two_pos'
+  let x₀ : ℝ := max 1 (4 * max K 1 / (Real.log 2) ^ 2)
+  refine ⟨x₀, le_max_left _ _, fun x hx => ?_⟩
+  have hx1 : 1 ≤ x := (le_max_left 1 _).trans hx
+  have hxK : 4 * max K 1 / (Real.log 2) ^ 2 ≤ x := (le_max_right 1 _).trans hx
+  have hx_pos : 0 < x := by linarith
+  let y : ℝ := x * Real.log 2
+  have hexp_half : 1 + y / 2 ≤ Real.exp (y / 2) := by
+    linarith [Real.add_one_le_exp (y / 2)]
+  have hsq : y ^ 2 / 4 ≤ Real.exp y := by
+    calc
+      y ^ 2 / 4 ≤ (1 + y / 2) ^ 2 := by nlinarith
+      _ ≤ (Real.exp (y / 2)) ^ 2 := pow_le_pow_left₀ (by positivity) hexp_half 2
+      _ = Real.exp y := by rw [sq, ← Real.exp_add]; ring_nf
+  have hrpow : (2 : ℝ) ^ x = Real.exp y := by
+    rw [Real.rpow_def_of_pos (by norm_num : (0 : ℝ) < 2)]
+    dsimp [y]; ring_nf
+  rw [hrpow]
+  refine le_trans ?_ hsq
+  have h1 : 4 * max K 1 ≤ x * (Real.log 2) ^ 2 := by
+    rwa [div_le_iff₀ (by positivity : 0 < (Real.log 2) ^ 2)] at hxK
+  have h2 : K ≤ max K 1 := le_max_left K 1
+  dsimp [y]
+  have h3 : 4 * K * x ≤ x ^ 2 * (Real.log 2) ^ 2 := by
+    calc
+      4 * K * x ≤ 4 * max K 1 * x := by nlinarith
+      _ ≤ (x * (Real.log 2) ^ 2) * x := mul_le_mul_of_nonneg_right h1 hx_pos.le
+      _ = x ^ 2 * (Real.log 2) ^ 2 := by ring
+  linarith
+
+lemma quad_le_two_rpow (K : ℝ) :
+    ∃ x₀ : ℝ, 2 ≤ x₀ ∧ ∀ x ≥ x₀, K * x ^ 2 ≤ (2 : ℝ) ^ x := by
+  obtain ⟨u₀, _hu₀1, hu₀⟩ := linear_le_two_rpow (2 * Real.sqrt (max K 1))
+  refine ⟨max 2 (2 * u₀), le_max_left _ _, fun x hx => ?_⟩
+  have hxu : u₀ ≤ x / 2 := by
+    have : 2 * u₀ ≤ x := (le_max_right _ _).trans hx
+    linarith
+  have hx2 : 2 ≤ x := (le_max_left _ _).trans hx
+  have h1 := hu₀ (x / 2) hxu
+  have hnn : 0 ≤ 2 * Real.sqrt (max K 1) * (x / 2) :=
+    mul_nonneg (mul_nonneg (by norm_num) (Real.sqrt_nonneg _)) (by linarith)
+  have hsq := mul_le_mul h1 h1 hnn (by positivity)
+  rw [← Real.rpow_add (by norm_num), show x / 2 + x / 2 = x by ring] at hsq
+  refine le_trans ?_ hsq
+  have hsqrt : Real.sqrt (max K 1) * Real.sqrt (max K 1) = max K 1 :=
+    Real.mul_self_sqrt (by linarith [le_max_right K 1])
+  have hK : K ≤ max K 1 := le_max_left K 1
+  have hrew : (2 * Real.sqrt (max K 1) * (x / 2)) * (2 * Real.sqrt (max K 1) * (x / 2)) =
+      (Real.sqrt (max K 1) * Real.sqrt (max K 1)) * x ^ 2 := by ring
+  rw [hrew, hsqrt]
+  nlinarith
+
+lemma choose_succ_succ_mul (n k : ℕ) :
+    (n + 1).choose (k + 1) * (k + 1) = (n + 1) * n.choose k := by
+  by_cases hk : k ≤ n
+  · rw [Nat.choose_succ_succ n k, add_mul, Nat.choose_succ_right_eq n k, ← mul_add]
+    have : k + 1 + (n - k) = n + 1 := by omega
+    rw [this, mul_comm]
+  · have h1 : (n + 1).choose (k + 1) = 0 := Nat.choose_eq_zero_of_lt (by omega)
+    have h2 : n.choose k = 0 := Nat.choose_eq_zero_of_lt (by omega)
+    simp [h1, h2]
+
+lemma two_pow_le_central_binom : ∀ d : ℕ, 2 ^ d ≤ (2 * d).choose d
+  | 0 => by decide
+  | d + 1 => by
+      have ih := two_pow_le_central_binom d
+      have hrew : 2 * (d + 1) = (2 * d + 1) + 1 := by omega
+      rw [hrew, Nat.choose_succ_succ, pow_succ']
+      have hsymm : (2 * d + 1).choose (d + 1) = (2 * d + 1).choose d := by
+        have := Nat.choose_symm (by omega : d ≤ 2 * d + 1)
+        have hsub : 2 * d + 1 - d = d + 1 := by omega
+        rwa [hsub] at this
+      have hmono : (2 * d).choose d ≤ (2 * d + 1).choose d :=
+        Nat.choose_le_succ (2 * d) d
+      rw [Nat.succ_eq_add_one, hsymm]
+      omega
+
+lemma pow_le_pow_mul_choose : ∀ (D m : ℕ), D ≤ m → m ^ D ≤ D ^ D * m.choose D
+  | 0, m, _ => by simp
+  | D + 1, 0, h => by omega
+  | D + 1, m' + 1, h => by
+      have hDm' : D ≤ m' := Nat.le_of_succ_le_succ h
+      have ih := pow_le_pow_mul_choose D m' hDm'
+      have hstep : (m' + 1) ^ D ≤ (D + 1) ^ D * m'.choose D := by
+        cases D with
+        | zero => simp
+        | succ D' =>
+            have hcross : (m' + 1) * (D' + 1) ≤ (D' + 2) * m' := by nlinarith
+            have hpow_cross : ((m' + 1) * (D' + 1)) ^ (D' + 1) ≤ ((D' + 2) * m') ^ (D' + 1) :=
+              Nat.pow_le_pow_left hcross (D' + 1)
+            rw [mul_pow, mul_pow] at hpow_cross
+            have hmul : (m' + 1) ^ (D' + 1) * (D' + 1) ^ (D' + 1) ≤
+                ((D' + 2) ^ (D' + 1) * m'.choose (D' + 1)) * (D' + 1) ^ (D' + 1) := by
+              calc
+                (m' + 1) ^ (D' + 1) * (D' + 1) ^ (D' + 1)
+                  ≤ (D' + 2) ^ (D' + 1) * m' ^ (D' + 1) := hpow_cross
+                _ ≤ (D' + 2) ^ (D' + 1) * ((D' + 1) ^ (D' + 1) * m'.choose (D' + 1)) :=
+                    Nat.mul_le_mul_left _ ih
+                _ = ((D' + 2) ^ (D' + 1) * m'.choose (D' + 1)) * (D' + 1) ^ (D' + 1) := by ring
+            exact Nat.le_of_mul_le_mul_right hmul (Nat.pow_pos (by omega))
+      calc
+        (m' + 1) ^ (D + 1) = (m' + 1) * (m' + 1) ^ D := pow_succ' _ _
+        _ ≤ (m' + 1) * ((D + 1) ^ D * m'.choose D) := Nat.mul_le_mul_left _ hstep
+        _ = (D + 1) ^ D * ((m' + 1) * m'.choose D) := by ring
+        _ = (D + 1) ^ D * ((m' + 1).choose (D + 1) * (D + 1)) := by
+            rw [← choose_succ_succ_mul m' D]
+        _ = (D + 1) ^ (D + 1) * (m' + 1).choose (D + 1) := by rw [pow_succ]; ring
+
+lemma div_pow_le_choose {D m : ℕ} (hD : 1 ≤ D) (hDm : D ≤ m) :
+    ((m : ℝ) / (D : ℝ)) ^ D ≤ (m.choose D : ℝ) := by
+  rw [div_pow, div_le_iff₀ (by positivity : (0 : ℝ) < (D : ℝ) ^ D)]
+  have hnat := pow_le_pow_mul_choose D m hDm
+  rw [mul_comm]
+  exact_mod_cast hnat
+
+lemma choose_mul_fact_le_pow : ∀ (k s : ℕ), s.choose k * k.factorial ≤ s ^ k
+  | 0, s => by simp
+  | k + 1, 0 => by simp
+  | k + 1, s' + 1 => by
+      rw [Nat.factorial_succ, ← mul_assoc, choose_succ_succ_mul s' k, mul_assoc]
+      calc
+        (s' + 1) * (s'.choose k * k.factorial)
+          ≤ (s' + 1) * s' ^ k := Nat.mul_le_mul_left _ (choose_mul_fact_le_pow k s')
+        _ ≤ (s' + 1) * (s' + 1) ^ k :=
+            Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (Nat.le_succ s') k)
+        _ = (s' + 1) ^ (k + 1) := (pow_succ' _ _).symm
+
+lemma choose_le_pow (k s : ℕ) : s.choose k ≤ s ^ k := by
+  calc
+    s.choose k ≤ s.choose k * k.factorial := Nat.le_mul_of_pos_right _ (Nat.factorial_pos k)
+    _ ≤ s ^ k := choose_mul_fact_le_pow k s
+
+lemma sub_pow_le_choose_mul_fact : ∀ (k s : ℕ), k ≤ s →
+    (s - k) ^ k ≤ s.choose k * k.factorial
+  | 0, s, _ => by simp
+  | k + 1, 0, h => by omega
+  | k + 1, s' + 1, h => by
+      have hks : k ≤ s' := Nat.le_of_succ_le_succ h
+      rw [Nat.succ_sub_succ_eq_sub, pow_succ',
+          Nat.factorial_succ, ← mul_assoc, choose_succ_succ_mul s' k, mul_assoc]
+      exact Nat.mul_le_mul (by omega : s' - k ≤ s' + 1) (sub_pow_le_choose_mul_fact k s' hks)
+
+lemma fact_add_le_fact_mul_pow (a M : ℕ) : ∀ k : ℕ, a + k ≤ M →
+    (a + k).factorial ≤ a.factorial * M ^ k
+  | 0, _ => by simp
+  | k + 1, hM => by
+      have ih := fact_add_le_fact_mul_pow a M k (by omega)
+      calc
+        (a + (k + 1)).factorial = (a + k + 1) * (a + k).factorial := by
+          rw [← Nat.add_assoc]; exact Nat.factorial_succ (a + k)
+        _ ≤ M * (a.factorial * M ^ k) := Nat.mul_le_mul hM ih
+        _ = a.factorial * M ^ (k + 1) := by rw [pow_succ']; ring
+
+lemma fact_mul_le_pow_mul_fact_pow : ∀ (r h : ℕ),
+    (r * h).factorial ≤ h ^ (r * h) * (r.factorial) ^ h
+  | 0, h => by simp
+  | r + 1, h => by
+      have h1 := fact_add_le_fact_mul_pow (r * h) ((r + 1) * h) h (by ring_nf; exact le_rfl)
+      have hrew : r * h + h = (r + 1) * h := by ring
+      rw [hrew] at h1
+      calc
+        ((r + 1) * h).factorial ≤ (r * h).factorial * ((r + 1) * h) ^ h := h1
+        _ ≤ (h ^ (r * h) * (r.factorial) ^ h) * ((r + 1) ^ h * h ^ h) :=
+            Nat.mul_le_mul (fact_mul_le_pow_mul_fact_pow r h) (by rw [mul_pow])
+        _ = (h ^ (r * h) * h ^ h) * (((r + 1) * r.factorial) ^ h) := by rw [mul_pow]; ring
+        _ = h ^ ((r + 1) * h) * ((r + 1).factorial) ^ h := by
+            rw [← pow_add, hrew, Nat.factorial_succ]
+
+lemma choose_step_pow (s a : ℕ) : ∀ δ : ℕ, a + δ ≤ s →
+    (s - (a + δ)) ^ δ * s.choose a ≤ (a + δ) ^ δ * s.choose (a + δ)
+  | 0, _ => by simp
+  | δ + 1, hle => by
+      have ih := choose_step_pow s a δ (by omega)
+      have hsucc := Nat.choose_succ_right_eq s (a + δ)
+      calc
+        (s - (a + (δ + 1))) ^ (δ + 1) * s.choose a
+          = (s - (a + δ + 1)) * ((s - (a + δ + 1)) ^ δ * s.choose a) := by
+              rw [← Nat.add_assoc, pow_succ']; ring
+        _ ≤ (s - (a + δ)) * ((s - (a + δ)) ^ δ * s.choose a) := by
+              have hsub : s - (a + δ + 1) ≤ s - (a + δ) := by omega
+              exact Nat.mul_le_mul hsub (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left hsub δ))
+        _ ≤ (s - (a + δ)) * ((a + δ) ^ δ * s.choose (a + δ)) :=
+              Nat.mul_le_mul_left _ ih
+        _ ≤ (s - (a + δ)) * ((a + δ + 1) ^ δ * s.choose (a + δ)) :=
+              Nat.mul_le_mul_left _
+                (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (Nat.le_succ _) δ))
+        _ = (a + δ + 1) ^ δ * (s.choose (a + δ) * (s - (a + δ))) := by ring
+        _ = (a + δ + 1) ^ δ * (s.choose (a + δ + 1) * (a + δ + 1)) := by rw [hsucc]
+        _ = (a + (δ + 1)) ^ (δ + 1) * s.choose (a + (δ + 1)) := by
+              rw [← Nat.add_assoc, pow_succ]; ring
+
+lemma sub_two_pow_mul_choose_le {s t : ℕ} (h2t : 2 * t ≤ s) :
+    (s - 2 * t) ^ t * s.choose t ≤ s ^ t * (s - t).choose t := by
+  have h1 := choose_mul_fact_le_pow t s
+  have h2 := sub_pow_le_choose_mul_fact t (s - t) (by omega)
+  have hsub : s - t - t = s - 2 * t := by omega
+  rw [hsub] at h2
+  have hmul : ((s - 2 * t) ^ t * s.choose t) * t.factorial ≤
+      (s ^ t * (s - t).choose t) * t.factorial := by
+    calc
+      ((s - 2 * t) ^ t * s.choose t) * t.factorial
+        = (s - 2 * t) ^ t * (s.choose t * t.factorial) := by ring
+      _ ≤ ((s - t).choose t * t.factorial) * s ^ t := Nat.mul_le_mul h2 h1
+      _ = (s ^ t * (s - t).choose t) * t.factorial := by ring
+  exact Nat.le_of_mul_le_mul_right hmul (Nat.factorial_pos t)
+
+lemma choose_mono_to_half (N : ℕ) : ∀ {k j : ℕ}, k ≤ j → 2 * j ≤ N →
+    N.choose k ≤ N.choose j := by
+  intro k j hkj hjN
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hkj
+  induction d with
+  | zero => simp
+  | succ d ih =>
+      have ih' := ih (by omega) (by omega)
+      refine ih'.trans ?_
+      have hsucc := Nat.choose_succ_right_eq N (k + d)
+      have hmul : N.choose (k + d) * (k + d + 1) ≤ N.choose (k + d + 1) * (k + d + 1) := by
+        rw [hsucc]
+        exact Nat.mul_le_mul_left _ (by omega : k + d + 1 ≤ N - (k + d))
+      exact Nat.le_of_mul_le_mul_right hmul (by omega)
+
+lemma choose_unimodal_interval {N k j : ℕ} (hkj : k ≤ j) (hj : j ≤ N - k) :
+    N.choose k ≤ N.choose j := by
+  by_cases h2j : 2 * j ≤ N
+  · exact choose_mono_to_half N hkj h2j
+  · have hsym : N.choose j = N.choose (N - j) := (Nat.choose_symm (by omega : j ≤ N)).symm
+    rw [hsym]
+    exact choose_mono_to_half N (by omega : k ≤ N - j) (by omega : 2 * (N - j) ≤ N)
+
+lemma choose_le_rmDim {s m k D : ℕ} (hs : s ≤ m) (hk : k ≤ D) :
+    s.choose k ≤ rmDim D m := by
+  have h1 : s.choose k ≤ m.choose k := Nat.choose_le_choose k hs
+  by_cases hDm : D ≤ m
+  · rw [rmDim_eq_sum_of_le hDm]
+    exact h1.trans (Finset.single_le_sum (fun _ _ => Nat.zero_le _) (Finset.mem_range.mpr (by omega)))
+  · unfold rmDim
+    rw [if_neg hDm]
+    exact h1.trans (Nat.choose_le_two_pow m k)
+
+lemma one_sub_mul_le_pow_one_sub' {x : ℝ} (hx0 : 0 ≤ x) (hx1 : x ≤ 1) :
+    ∀ n : ℕ, 1 - (n : ℝ) * x ≤ (1 - x) ^ n
+  | 0 => by simp
+  | n + 1 => by
+      have ih := one_sub_mul_le_pow_one_sub' hx0 hx1 n
+      rw [pow_succ]
+      have hmul := mul_le_mul_of_nonneg_right ih (by linarith : 0 ≤ 1 - x)
+      push_cast
+      nlinarith [mul_nonneg (Nat.cast_nonneg (α := ℝ) n) (sq_nonneg x)]
+
+lemma choose_ge_self {s t : ℕ} (ht1 : 1 ≤ t) (hts : t + 1 ≤ s) :
+    s ≤ s.choose t := by
+  calc
+    s = s.choose 1 := (Nat.choose_one_right s).symm
+    _ ≤ s.choose t := choose_unimodal_interval ht1 (by omega)
+
+/-! ### 1. Section 5.1: Top-Degree Linear Tests Asymptotic Regime (`cryptanalysis.tex:33`, `intro.tex:45`) -/
+
+/-- Effective top-degree linear-test security exponent
+`E(d*, h_mask, L_sum) = L_sum · (choose(2 d*, d*) - log₂ h_mask)` from `intro.tex:45` and
+`cryptanalysis.tex:33`. -/
+def topLinExponent (dStar h_mask L_sum : ℕ) : ℝ :=
+  (L_sum : ℝ) * (((2 * dStar).choose dStar : ℝ) - Real.logb 2 (h_mask : ℝ))
+
+lemma topBiasMax_le_two_rpow_neg_topLinExponent
+    {dStar h_mask L_sum : ℕ} (hh : 2 ≤ h_mask) :
+    topBiasMax dStar h_mask L_sum ≤ (2 : ℝ) ^ (- topLinExponent dStar h_mask L_sum) := by
+  unfold topBiasMax topLinExponent
+  have hh_pos : (0 : ℝ) < (h_mask : ℝ) := by positivity
+  have hh1 : ((h_mask - 1 : ℕ) : ℝ) ≤ (2 : ℝ) ^ Real.logb 2 (h_mask : ℝ) := by
+    rw [Real.rpow_logb (by norm_num) (by norm_num) hh_pos]
+    exact_mod_cast (Nat.sub_le h_mask 1)
+  have hinv : (((2 : ℝ) ^ ((2 * dStar).choose dStar))⁻¹) =
+      (2 : ℝ) ^ (-(((2 * dStar).choose dStar : ℕ) : ℝ)) := by
+    rw [Real.rpow_neg (by norm_num), Real.rpow_natCast]
+  calc
+    (((h_mask - 1 : ℕ) : ℝ) * (((2 : ℝ) ^ ((2 * dStar).choose dStar))⁻¹)) ^ L_sum
+      ≤ (((2 : ℝ) ^ Real.logb 2 (h_mask : ℝ) *
+          (2 : ℝ) ^ (-(((2 * dStar).choose dStar : ℕ) : ℝ)))) ^ L_sum := by
+        refine pow_le_pow_left₀ (by positivity) ?_ L_sum
+        rw [hinv]
+        exact mul_le_mul_of_nonneg_right hh1 (by positivity)
+    _ = ((2 : ℝ) ^ (Real.logb 2 (h_mask : ℝ) - (((2 * dStar).choose dStar : ℕ) : ℝ))) ^ L_sum := by
+        rw [← Real.rpow_add (by norm_num), sub_eq_add_neg]
+    _ = (2 : ℝ) ^ (-((L_sum : ℝ) * ((((2 * dStar).choose dStar : ℕ) : ℝ) - Real.logb 2 (h_mask : ℝ)))) := by
+        rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+        congr 1; ring
+
+theorem thm_top_linear_asymptotic :
+    -- (1) General asymptotic regime from Informal Theorem 2(i)
+    (∀ (dStar h_mask L_sum c k q_lin : ℕ → ℕ) (mVec : ∀ n, Fin (c n) → ℕ)
+       {θ : ℝ} (_hθ0 : 0 < θ) (_hθ1 : θ < 1),
+       (∀ n, 1 ≤ dStar n ∧ 2 ≤ h_mask n ∧
+         h_mask n ≤ 2 ^ ((2 * dStar n).choose (dStar n) - 1) ∧
+         1 ≤ L_sum n ∧ 1 ≤ c n * k n ∧
+         (∀ ι : Fin (c n), h_mask n * dStar n ≤ mVec n ι)) →
+       (∀ B : ℝ, ∃ n₀, ∀ n ≥ n₀, B ≤ topLinExponent (dStar n) (h_mask n) (L_sum n)) →
+       (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀,
+         Real.logb 2 ((c n * k n : ℕ) : ℝ) ≤
+           ε * topLinExponent (dStar n) (h_mask n) (L_sum n)) →
+       (∀ n, (q_lin n : ℝ) ≤ θ * topLinExponent (dStar n) (h_mask n) (L_sum n)) →
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         1 ≤ topLinExponent (dStar n) (h_mask n) (L_sum n) ∧
+         ∀ {Out : Type}
+           (treeOfU : (∀ ι : Fin (c n), CoeffMat (h_mask n * dStar n) (mVec n ι) n) →
+             AdaptiveTopLinTree (c n) (mVec n) (h_mask n * dStar n) (k n) Out),
+           (∀ U_mat, (treeOfU U_mat).RespectsBudget (fun _ _ => q_lin n)) →
+           ∀ (post : (∀ ι : Fin (c n), CoeffMat (h_mask n * dStar n) (mVec n ι) n) → Out → ℝ),
+             (∀ U_mat out, 0 ≤ post U_mat out) →
+             (∀ U_mat out, post U_mat out ≤ 1) →
+             FinDist.adv
+               (DPRMLPNReal n (k n) (mVec n) (dStar n) (h_mask n) (L_sum n))
+               (DPRMLPNUnif n (k n) (mVec n) (dStar n) (h_mask n))
+               (fun M => post (fun ι => (M ι).1)
+                 ((treeOfU (fun ι' => (M ι').1)).run (fun ι j => topSliceCol (M ι).2 j))) ≤
+             (2 : ℝ) ^ (- ((1 - θ) / 2) * topLinExponent (dStar n) (h_mask n) (L_sum n))) ∧
+    -- (2) Calibrated `d* = Θ(log n / loglog n)` instantiation (`n = 2^a`)
+    (∀ (dStar : ℕ → ℕ) {c_d θ : ℝ} (_hc_d : 0 < c_d) (_hθ0 : 0 < θ) (_hθ1 : θ < 1),
+       (∃ a₀ : ℕ, ∀ a ≥ a₀, c_d * (a : ℝ) / Real.logb 2 (a : ℝ) ≤ (dStar a : ℝ)) →
+       ∃ a₁ : ℕ, ∀ a ≥ a₁,
+         prmHMask a ≤ 2 ^ ((2 * dStar a).choose (dStar a) - 1) ∧
+         ((2 ^ a : ℕ) : ℝ) ^ ((c_d / 2) / Real.logb 2 (a : ℝ)) ≤
+           θ * topLinExponent (dStar a) (prmHMask a) (prmLSum a)) := by
+  refine ⟨?_, ?_⟩
+  · intro dStar h_mask L_sum c k q_lin mVec θ _hθ0 hθ1 hparams hE_inf hck_o hq_le
+    obtain ⟨n₁, hn₁⟩ := hE_inf 2
+    obtain ⟨n₂, hn₂⟩ := hck_o ((1 - θ) / 2) (by linarith)
+    refine ⟨max n₁ n₂, fun n hn => ?_⟩
+    have hE2 : 2 ≤ topLinExponent (dStar n) (h_mask n) (L_sum n) :=
+      hn₁ n ((le_max_left _ _).trans hn)
+    have hlog_ck := hn₂ n ((le_max_right _ _).trans hn)
+    obtain ⟨hd, hh, _hh_ub, hL, hck1, hmV⟩ := hparams n
+    refine ⟨by linarith, fun treeOfU hbud post hp0 hp1 => ?_⟩
+    have h51 := (thm_top_linear_bound (dStar := dStar n) (h_mask := h_mask n) (L_sum := L_sum n)
+      hd hh hL).2.2 n (k n) (q_lin n) (mVec n) hmV treeOfU hbud post hp0 hp1
+    refine h51.trans ?_
+    let E := topLinExponent (dStar n) (h_mask n) (L_sum n)
+    have hck_pos : (0 : ℝ) < ((c n * k n : ℕ) : ℝ) := by exact_mod_cast hck1
+    have hck_rpow : ((c n * k n : ℕ) : ℝ) = (2 : ℝ) ^ Real.logb 2 ((c n * k n : ℕ) : ℝ) :=
+      (Real.rpow_logb (by norm_num) (by norm_num) hck_pos).symm
+    have hhalf : ((c n * k n : ℝ) / 2) ≤ (2 : ℝ) ^ (((1 - θ) / 2) * E - 1) := by
+      have hcast : (c n : ℝ) * (k n : ℝ) = ((c n * k n : ℕ) : ℝ) := by push_cast; rfl
+      rw [hcast, hck_rpow, div_eq_mul_inv, show ((2 : ℝ))⁻¹ = (2 : ℝ) ^ (-1 : ℝ) by norm_num,
+          ← Real.rpow_add (by norm_num)]
+      exact Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
+    have hq_rpow : ((2 : ℝ) ^ (q_lin n)) ≤ (2 : ℝ) ^ (θ * E) := by
+      rw [← Real.rpow_natCast]
+      exact Real.rpow_le_rpow_of_exponent_le (by norm_num) (hq_le n)
+    have hβ := topBiasMax_le_two_rpow_neg_topLinExponent
+      (dStar := dStar n) (h_mask := h_mask n) (L_sum := L_sum n) hh
+    calc
+      ((c n * k n : ℝ) / 2) * ((2 : ℝ) ^ (q_lin n)) * topBiasMax (dStar n) (h_mask n) (L_sum n)
+        ≤ (2 : ℝ) ^ (((1 - θ) / 2) * E - 1) * (2 : ℝ) ^ (θ * E) * (2 : ℝ) ^ (-E) := by
+            have h12 := mul_le_mul hhalf hq_rpow (by positivity) (by positivity)
+            exact mul_le_mul h12 hβ (topBiasMax_nonneg _ _ _) (by positivity)
+      _ = (2 : ℝ) ^ ((((1 - θ) / 2) * E - 1) + θ * E + (-E)) := by
+            rw [← Real.rpow_add (by norm_num), ← Real.rpow_add (by norm_num)]
+      _ ≤ (2 : ℝ) ^ (- ((1 - θ) / 2) * E) :=
+            Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
+  · intro dStar c_d θ hc_d hθ0 _hθ1 ⟨a₀, hd_lb⟩
+    obtain ⟨x₂, hx₂1, hx₂⟩ := linear_le_two_rpow 2
+    obtain ⟨xθ, hxθ1, hxθ⟩ := linear_le_two_rpow (2 / θ)
+    let B₀ : ℝ := max (max 16 x₂) (2 * xθ)
+    obtain ⟨w₀, hw₀2, hw₀⟩ := quad_le_two_rpow ((B₀ + 12) / c_d)
+    let a₁ : ℕ := max (max 16 a₀) (Nat.ceil ((2 : ℝ) ^ w₀))
+    refine ⟨a₁, fun a ha => ?_⟩
+    have ha16 : 16 ≤ a := (le_max_left 16 a₀).trans ((le_max_left _ _).trans ha)
+    have ha₀ : a₀ ≤ a := (le_max_right 16 a₀).trans ((le_max_left _ _).trans ha)
+    have ha_w₀ : (2 : ℝ) ^ w₀ ≤ (a : ℝ) :=
+      (Nat.le_ceil _).trans (by exact_mod_cast ((le_max_right _ _).trans ha))
+    let w := Real.logb 2 (a : ℝ)
+    have hw_ge_w₀ : w₀ ≤ w := by
+      calc
+        w₀ = Real.logb 2 ((2 : ℝ) ^ w₀) := (Real.logb_rpow (by norm_num) (by norm_num)).symm
+        _ ≤ Real.logb 2 (a : ℝ) := Real.logb_le_logb_of_le (by norm_num) (by positivity) ha_w₀
+    have hw_ge2 : 2 ≤ w := hw₀2.trans hw_ge_w₀
+    have hw_pos : 0 < w := by linarith
+    have hw_eq : (2 : ℝ) ^ w = (a : ℝ) :=
+      Real.rpow_logb (by norm_num) (by norm_num) (by positivity)
+    let X : ℝ := c_d * (a : ℝ) / w
+    have hB₀_ge16 : 16 ≤ B₀ := (le_max_left 16 x₂).trans (le_max_left _ _)
+    have hX_ge : B₀ + 12 * w ≤ X := by
+      rw [le_div_iff₀ hw_pos]
+      have hq := hw₀ w hw_ge_w₀
+      rw [hw_eq] at hq
+      have hmul := mul_le_mul_of_nonneg_left hq hc_d.le
+      have hsimpl : c_d * ((B₀ + 12) / c_d * w ^ 2) = (B₀ + 12) * w ^ 2 := by
+        field_simp [hc_d.ne']
+      rw [hsimpl] at hmul
+      have hBw : B₀ * w ≤ B₀ * w ^ 2 := by
+        have hw_sq : w ≤ w ^ 2 := by nlinarith [hw_ge2]
+        exact mul_le_mul_of_nonneg_left hw_sq (by linarith [hB₀_ge16])
+      linarith [hBw, hmul, show (B₀ + 12 * w) * w = B₀ * w + 12 * w ^ 2 by ring,
+        show (B₀ + 12) * w ^ 2 = B₀ * w ^ 2 + 12 * w ^ 2 by ring]
+    have hX_ge_B₀ : B₀ ≤ X := by linarith
+    have hX_ge16 : 16 ≤ X := hB₀_ge16.trans hX_ge_B₀
+    have hd_ge_X : X ≤ (dStar a : ℝ) := hd_lb a ha₀
+    have hmask_le : (prmHMask a : ℝ) ≤ 12 * w := by
+      have hL_le : prmLSum a ≤ 2 ^ (3 * Nat.clog 2 a) := by
+        unfold prmLSum
+        have ha_clog : a ≤ 2 ^ Nat.clog 2 a := Nat.le_pow_clog (by decide) a
+        have ha3 : a ^ 3 + 3 ≤ 4 * a ^ 3 := by
+          have : 1 ≤ a ^ 3 := Nat.one_le_pow 3 a (by omega)
+          omega
+        have hdiv : (a ^ 3 + 3) / 4 ≤ a ^ 3 := Nat.div_le_of_le_mul (by linarith)
+        calc
+          (a ^ 3 + 3) / 4 ≤ a ^ 3 := hdiv
+          _ ≤ (2 ^ Nat.clog 2 a) ^ 3 := Nat.pow_le_pow_left ha_clog 3
+          _ = 2 ^ (3 * Nat.clog 2 a) := by rw [← pow_mul, mul_comm]
+      have hclog_L : Nat.clog 2 (prmLSum a) ≤ 3 * Nat.clog 2 a :=
+        (Nat.clog_le_iff_le_pow (by decide)).mpr hL_le
+      have hclog_a : (Nat.clog 2 a : ℝ) ≤ w + 1 := by
+        by_cases hc0 : Nat.clog 2 a = 0
+        · rw [hc0]; simp; linarith
+        · have hpred := Nat.pow_pred_clog_lt_self (by decide : 1 < 2) (by omega : 1 < a)
+          have h1 : (((Nat.clog 2 a - 1 : ℕ) : ℝ)) ≤ w := by
+            calc
+              (((Nat.clog 2 a - 1 : ℕ) : ℝ)) = Real.logb 2 ((2 : ℝ) ^ (Nat.clog 2 a - 1)) := by
+                rw [Real.logb_pow, Real.logb_self_eq_one (by norm_num)]; ring
+              _ ≤ Real.logb 2 (a : ℝ) :=
+                Real.logb_le_logb_of_le (by norm_num) (by positivity) (by exact_mod_cast hpred.le)
+          have hc_pos : 1 ≤ Nat.clog 2 a := by omega
+          have hcast : (Nat.clog 2 a : ℝ) - 1 = ((Nat.clog 2 a - 1 : ℕ) : ℝ) := by
+            rw [Nat.cast_sub hc_pos]; norm_num
+          linarith
+      have hmask_nat : prmHMask a ≤ 3 * Nat.clog 2 a + 3 := by
+        unfold prmHMask; omega
+      have hmask_r : (prmHMask a : ℝ) ≤ 3 * (Nat.clog 2 a : ℝ) + 3 := by exact_mod_cast hmask_nat
+      linarith
+    have hbinom_ge : (2 : ℝ) ^ X ≤ ((2 * dStar a).choose (dStar a) : ℝ) := by
+      calc
+        (2 : ℝ) ^ X ≤ (2 : ℝ) ^ (dStar a : ℝ) :=
+          Real.rpow_le_rpow_of_exponent_le (by norm_num) hd_ge_X
+        _ = ((2 ^ dStar a : ℕ) : ℝ) := by rw [Real.rpow_natCast]; push_cast; rfl
+        _ ≤ (((2 * dStar a).choose (dStar a) : ℕ) : ℝ) :=
+          by exact_mod_cast two_pow_le_central_binom (dStar a)
+    refine ⟨?_, ?_⟩
+    · have hmask_le_d : prmHMask a ≤ dStar a := by
+        have hr : (prmHMask a : ℝ) ≤ (dStar a : ℝ) := by
+          linarith [hmask_le, hX_ge, hd_ge_X, hB₀_ge16]
+        exact_mod_cast hr
+      have hd_pos : 1 ≤ dStar a := by
+        have : (16 : ℝ) ≤ (dStar a : ℝ) := hX_ge16.trans hd_ge_X
+        exact_mod_cast (show (1 : ℝ) ≤ (dStar a : ℝ) by linarith)
+      have hpow_d : dStar a < 2 ^ dStar a := Nat.lt_two_pow_self
+      have hcb := two_pow_le_central_binom (dStar a)
+      have h1 : dStar a ≤ (2 * dStar a).choose (dStar a) - 1 := by omega
+      have h2 : (2 * dStar a).choose (dStar a) - 1 ≤ 2 ^ ((2 * dStar a).choose (dStar a) - 1) :=
+        Nat.le_of_lt Nat.lt_two_pow_self
+      exact hmask_le_d.trans (h1.trans h2)
+    · -- Show `((2 ^ a : ℕ) : ℝ) ^ ((c_d / 2) / w) ≤ θ * topLinExponent (dStar a) (prmHMask a) (prmLSum a)`
+      have hlog_mask : Real.logb 2 (prmHMask a : ℝ) ≤ X := by
+        have hm_pos : 1 ≤ prmHMask a := by unfold prmHMask; omega
+        have hlt2 : prmHMask a ≤ 2 ^ prmHMask a := Nat.le_of_lt Nat.lt_two_pow_self
+        have hlog_le_self : Real.logb 2 (prmHMask a : ℝ) ≤ (prmHMask a : ℝ) := by
+          calc
+            Real.logb 2 (prmHMask a : ℝ) ≤ Real.logb 2 ((2 : ℝ) ^ (prmHMask a)) :=
+              Real.logb_le_logb_of_le (by norm_num) (by positivity) (by exact_mod_cast hlt2)
+            _ = (prmHMask a : ℝ) := by
+              rw [Real.logb_pow, Real.logb_self_eq_one (by norm_num)]; ring
+        linarith [hlog_le_self, hmask_le, hX_ge, hB₀_ge16]
+      have h2X_le : 2 * X ≤ (2 : ℝ) ^ X :=
+        hx₂ X ((le_max_right 16 x₂).trans ((le_max_left _ _).trans hX_ge_B₀))
+      have hdiff_ge : (1 / 2 : ℝ) * (2 : ℝ) ^ X ≤
+          (((2 * dStar a).choose (dStar a) : ℝ) - Real.logb 2 (prmHMask a : ℝ)) := by
+        linarith
+      have hL1 : (1 : ℝ) ≤ (prmLSum a : ℝ) := by
+        have : 1 ≤ prmLSum a := by
+          unfold prmLSum
+          have : 1 ≤ a ^ 3 := Nat.one_le_pow 3 a (by omega)
+          omega
+        exact_mod_cast this
+      have hE_ge : (1 / 2 : ℝ) * (2 : ℝ) ^ X ≤
+          topLinExponent (dStar a) (prmHMask a) (prmLSum a) := by
+        unfold topLinExponent
+        calc
+          (1 / 2 : ℝ) * (2 : ℝ) ^ X = 1 * ((1 / 2 : ℝ) * (2 : ℝ) ^ X) := (one_mul _).symm
+          _ ≤ (prmLSum a : ℝ) *
+              (((2 * dStar a).choose (dStar a) : ℝ) - Real.logb 2 (prmHMask a : ℝ)) :=
+              mul_le_mul hL1 hdiff_ge (by positivity) (by positivity)
+      have hxθ_le : xθ ≤ X / 2 := by
+        have : 2 * xθ ≤ X := (le_max_right _ _).trans hX_ge_B₀
+        linarith
+      have h2_over_θ : 2 / θ ≤ (2 : ℝ) ^ (X / 2) := by
+        have h1 := hxθ (X / 2) hxθ_le
+        have hge1 : (1 : ℝ) ≤ X / 2 := by linarith
+        nlinarith [show 0 < 2 / θ by positivity]
+      have hsplitX : (2 : ℝ) ^ X = (2 : ℝ) ^ (X / 2) * (2 : ℝ) ^ (X / 2) := by
+        rw [← Real.rpow_add (by norm_num)]; congr 1; ring
+      have hlhs_eq : ((2 ^ a : ℕ) : ℝ) ^ ((c_d / 2) / w) = (2 : ℝ) ^ (X / 2) := by
+        rw [Nat.cast_pow, Nat.cast_ofNat, ← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+        congr 1; dsimp [X]; ring
+      rw [hlhs_eq]
+      have hθ_mul : (2 : ℝ) ^ (X / 2) ≤ θ * ((1 / 2 : ℝ) * (2 : ℝ) ^ X) := by
+        rw [hsplitX]
+        have hmul := mul_le_mul_of_nonneg_left h2_over_θ (by positivity : (0 : ℝ) ≤ (θ / 2) * (2 : ℝ) ^ (X / 2))
+        have hsimpl : (θ / 2) * (2 : ℝ) ^ (X / 2) * (2 / θ) = (2 : ℝ) ^ (X / 2) := by
+          field_simp [hθ0.ne']
+        linarith
+      exact hθ_mul.trans (mul_le_mul_of_nonneg_left hE_ge hθ0.le)
+
 
 end RMCompactHE

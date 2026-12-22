@@ -2130,4 +2130,149 @@ theorem thm_search_to_decision
             hsing ▸ hchoose_mem
           exact Finset.mem_singleton.mp hmem_sing
 
+
+/-! ### 4. Section 4.2 Search-to-Decision Explicit List Bound & `CompModel` Admissibility -/
+
+/-- Explicit `O(n / ε²)` candidate list size bound `2 · 2^{t(n, ε)} ≤ 8 · (⌈16 n / ε²⌉ + 1)`
+matching Theorem 4.4 (`hardness.tex`). -/
+theorem glDim_list_bound (n : ℕ) {ε : ℝ} (_hε0 : 0 < ε) :
+    2 * 2 ^ (glDim n ε) ≤ 8 * (Nat.ceil (16 * (n : ℝ) / ε ^ 2) + 1) := by
+  set C := Nat.ceil (16 * (n : ℝ) / ε ^ 2)
+  set t := glDim n ε
+  have hle_pow : C + 2 ≤ 2 ^ t := Nat.le_pow_clog (by norm_num : 1 < 2) (C + 2)
+  have ht_pos : 1 ≤ t := by
+    by_contra ht0
+    have h0 : t = 0 := by omega
+    rw [h0] at hle_pow; norm_num at hle_pow; omega
+  have hprev : 2 ^ (t - 1) < C + 2 := by
+    by_contra hnot
+    have hle : t ≤ t - 1 :=
+      (Nat.clog_le_iff_le_pow (by norm_num : 1 < 2)).mpr (Nat.le_of_not_lt hnot)
+    omega
+  have hsplit : 2 ^ t = 2 * 2 ^ (t - 1) := by
+    conv_lhs => rw [← Nat.sub_add_cancel ht_pos, pow_succ, mul_comm]
+  omega
+
+/-- Single-query randomized challenge kernel `I ↦ buildPredChall ... I b r Rcol` for Theorem 4.4
+(operating on the canonically `BitEncoding`-equipped search instance type
+`∀ ι : Fin c, CoeffMat DStar (mVec ι) n × CoeffMat DStar (mVec ι) 1`) is an `𝔽₂`-affine bit kernel
+(`IsAffineBitKernel`), so pulling back any `𝓜`-admissible distinguisher preserves `𝓜.Admissible`. -/
+theorem isAffineBitKernel_buildPredChall
+    {n : ℕ} (hn : 1 ≤ n) {c : ℕ} (mVec : Fin c → ℕ) (DStar : ℕ)
+    (v : Fin n → F2) (jStar : Fin n) (b : F2) :
+    let ChallType := ∀ ι : Fin c, CoeffMat DStar (mVec ι) n × CoeffMat DStar (mVec ι) 1
+    let T_ovhd := (BitEncoding.bitLen ChallType) + 1
+    let R : ChallType → FinDist ChallType := fun I =>
+      ((FinDist.unifType (Fin n → F2)).prod
+        (FinDist.unifType (∀ ι : Fin c, STDColVec DStar (mVec ι)))).map
+        (fun ω => buildPredChall hn v jStar (fun ι => ((I ι).1, fun K => (I ι).2 K 0)) b ω.1 ω.2)
+    IsAffineBitKernel (inferInstance : BitEncoding ChallType) (inferInstance : BitEncoding ChallType)
+      R T_ovhd ∧
+    ∀ (𝓜 : CompModel) (D : FinDist.Distinguisher ChallType),
+      𝓜.Admissible D → 𝓜.Admissible (pullDistinguisherPrelim D R T_ovhd) := by
+  dsimp only
+  let ChallType := ∀ ι : Fin c, CoeffMat DStar (mVec ι) n × CoeffMat DStar (mVec ι) 1
+  let Ω := (Fin n → F2) × (∀ ι : Fin c, STDColVec DStar (mVec ι))
+  let dCoins : FinDist Ω :=
+    (FinDist.unifType (Fin n → F2)).prod (FinDist.unifType (∀ ι : Fin c, STDColVec DStar (mVec ι)))
+  let linMap (ω : Ω) (I : ChallType) : ChallType := fun ι =>
+    let uTilde := tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (colsOfMat (I ι).1)
+    let yLin : STDColVec DStar (mVec ι) := (fun K => (I ι).2 K 0) + ∑ i : Fin n, (ω.1 i) • (uTilde i)
+    (matOfCols uTilde, matOfCols (fun _ : Fin 1 => yLin))
+  let constMap (ω : Ω) : ChallType := fun ι =>
+    let uConst : Fin n → STDColVec DStar (mVec ι) := fun i =>
+      if i = ⟨0, hn⟩ then ω.2 ι else 0
+    let yConst : STDColVec DStar (mVec ι) := b • (ω.2 ι) + (ω.1 ⟨0, hn⟩) • (ω.2 ι)
+    (matOfCols uConst, matOfCols (fun _ : Fin 1 => yConst))
+  have hdecomp : ∀ (ω : Ω) (I : ChallType),
+      buildPredChall hn v jStar (fun ι => ((I ι).1, fun K => (I ι).2 K 0)) b ω.1 ω.2 =
+        linMap ω I + constMap ω := by
+    intro ω I
+    funext ι
+    change buildPredChall hn v jStar (fun ι => ((I ι).1, fun K => (I ι).2 K 0)) b ω.1 ω.2 ι =
+      linMap ω I ι + constMap ω ι
+    dsimp [buildPredChall, linMap, constMap]
+    refine Prod.ext ?_ ?_
+    · ext K i
+      simp only [matOfCols, Matrix.add_apply, Matrix.of_apply]
+      split_ifs <;> simp
+    · ext K j
+      simp only [matOfCols, Matrix.add_apply, Matrix.of_apply, Pi.add_apply,
+        Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
+      have hsum : (∑ i : Fin n, (ω.1 i) *
+          (if i = ⟨0, hn⟩ then
+            tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (colsOfMat (I ι).1) i + ω.2 ι
+          else tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (colsOfMat (I ι).1) i) K) =
+        (∑ i : Fin n, (ω.1 i) *
+          (tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (colsOfMat (I ι).1) i K)) +
+        (ω.1 ⟨0, hn⟩) * (ω.2 ι K) := by
+        rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ (⟨0, hn⟩ : Fin n)),
+            ← Finset.add_sum_erase Finset.univ
+              (fun i => (ω.1 i) * (tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (colsOfMat (I ι).1) i K))
+              (Finset.mem_univ (⟨0, hn⟩ : Fin n))]
+        have hrest : (∑ i ∈ Finset.univ.erase ⟨0, hn⟩, (ω.1 i) *
+            (if i = ⟨0, hn⟩ then
+              tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (colsOfMat (I ι).1) i + ω.2 ι
+            else tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (colsOfMat (I ι).1) i) K) =
+          ∑ i ∈ Finset.univ.erase ⟨0, hn⟩, (ω.1 i) *
+            (tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (colsOfMat (I ι).1) i K) :=
+          Finset.sum_congr rfl fun i hi => by rw [if_neg (Finset.ne_of_mem_erase hi)]
+        rw [if_pos rfl, hrest, Pi.add_apply]
+        ring
+      rw [hsum]
+      ring
+  have htv_zero : ∀ (ι : Fin c),
+      tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar 0 = 0 := by
+    intro ι
+    ext i K
+    dsimp [tvDualEquiv, swapVecEquiv, shearDualEquiv, shearDual]
+    split_ifs <;> simp
+  have htv_add : ∀ (ι : Fin c) (U₁ U₂ : Fin n → STDColVec DStar (mVec ι)),
+      tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar (U₁ + U₂) =
+        tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar U₁ +
+        tvDualEquiv (STDColVec DStar (mVec ι)) hn v jStar U₂ := by
+    intro ι U₁ U₂
+    ext i K
+    dsimp [tvDualEquiv, swapVecEquiv, shearDualEquiv, shearDual]
+    split_ifs
+    · simp
+    · simp; ring
+  have hAff : IsAffineBitKernel (inferInstance : BitEncoding ChallType)
+      (inferInstance : BitEncoding ChallType)
+      (fun I => dCoins.map (fun ω => linMap ω I + constMap ω))
+      (BitEncoding.bitLen ChallType + 1) := by
+    refine isAffineBitKernel_of_affineMap dCoins linMap constMap (by omega) (by omega) ?_ ?_
+    · intro ω
+      funext ι
+      change linMap ω 0 ι = 0
+      dsimp [linMap]
+      have hc0 : colsOfMat ((0 : ChallType) ι).1 = 0 := rfl
+      have hy0 : (fun K => ((0 : ChallType) ι).2 K 0) = (0 : STDColVec DStar (mVec ι)) := rfl
+      rw [hc0, hy0, htv_zero ι]
+      refine Prod.ext ?_ ?_
+      · ext K i; rfl
+      · ext K j; simp [matOfCols]
+    · intro ω I₁ I₂
+      funext ι
+      change linMap ω (I₁ + I₂) ι = linMap ω I₁ ι + linMap ω I₂ ι
+      dsimp [linMap]
+      have hc_add : colsOfMat ((I₁ + I₂) ι).1 = colsOfMat (I₁ ι).1 + colsOfMat (I₂ ι).1 := rfl
+      have hy_add : (fun K => ((I₁ + I₂) ι).2 K 0) =
+          (fun K => (I₁ ι).2 K 0) + (fun K => (I₂ ι).2 K 0) := rfl
+      rw [hc_add, hy_add, htv_add ι]
+      refine Prod.ext ?_ ?_
+      · ext K i; rfl
+      · ext K j
+        simp only [matOfCols, Matrix.add_apply, Matrix.of_apply, Pi.add_apply,
+          Finset.sum_apply, Pi.smul_apply, smul_eq_mul, mul_add, Finset.sum_add_distrib]
+        ring
+  have hR_eq :
+      (fun I : ChallType =>
+        dCoins.map (fun ω => buildPredChall hn v jStar (fun ι => ((I ι).1, fun K => (I ι).2 K 0)) b ω.1 ω.2)) =
+      (fun I : ChallType => dCoins.map (fun ω => linMap ω I + constMap ω)) := by
+    funext I; congr 1; funext ω; exact hdecomp ω I
+  rw [hR_eq]
+  exact ⟨hAff, fun 𝓜 D hD => 𝓜.affine_pull_closed D _ _ hD hAff⟩
+
+
 end RMCompactHE

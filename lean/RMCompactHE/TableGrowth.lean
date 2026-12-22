@@ -253,4 +253,197 @@ theorem prop_two_block_widths (d₀ h h' C ℓ : ℕ) (hd₀ : d₀ = 4 ∨ d₀
   change n ≤ b a + n + twoBlockRandLen ℓ a ∧ b a + n + twoBlockRandLen ℓ a ≤ n^(C+5)
   change b a ≤ n^C at hb
   omega
+
+private lemma four_mul_sq_le_two_pow : ∀ {a : ℕ}, 8 ≤ a → 4 * a ^ 2 ≤ 2 ^ a
+  | 8, _ => by decide
+  | a + 9, _ => by
+      have ih := four_mul_sq_le_two_pow (a := a + 8) (by omega)
+      have hstep : 4 * (a + 9) ^ 2 ≤ 2 * (4 * (a + 8) ^ 2) := by nlinarith
+      calc
+        4 * (a + 9) ^ 2 ≤ 2 * (4 * (a + 8) ^ 2) := hstep
+        _ ≤ 2 * 2 ^ (a + 8) := Nat.mul_le_mul_left 2 ih
+        _ = 2 ^ (a + 9) := (pow_succ' 2 (a + 8)).symm
+
+
+theorem prop_binary_tables :
+    -- (1) Concrete `h_maj ≤ 8, a ≥ 8` Assumption 4.2 admissibility
+    (∀ {h_maj a : ℕ}, h_maj ≤ 8 → 8 ≤ a →
+      let d := dStarCalib h_maj a (prmHMask a)
+      Even d ∧ 4 ≤ d ∧ d ≤ a) ∧
+    -- (2) Asymptotic Assumption 4.2 admissibility for any constant `h_maj`
+    (∀ h_maj : ℕ, ∀ᶠ a in atTop,
+      let d := dStarCalib h_maj a (prmHMask a)
+      Even d ∧ 4 ≤ d ∧ d ≤ a) ∧
+    -- (3) General two-sided `D* = Θ(a)` and `log₂ M(D*, m) = Θ(a²)` bounds
+    (∀ (h_maj C : ℕ), 1 ≤ h_maj → ∀ (m : ℕ → ℕ),
+      (∀ᶠ a in atTop, 2 ^ a ≤ m a ∧ m a ≤ (2 ^ a) ^ C) →
+      ∀ᶠ a in atTop,
+        let D := prmHMask a * dStarCalib h_maj a (prmHMask a)
+        a ≤ D ∧ D ≤ max 32 (h_maj + 8) * a ∧
+        (a : ℝ) ^ 2 / 2 ≤ Real.logb 2 (rmDim D (m a) : ℝ) ∧
+        Real.logb 2 (rmDim D (m a) : ℝ) ≤
+          (C + 1 : ℝ) * (max 32 (h_maj + 8) : ℝ) * (a : ℝ) ^ 2) ∧
+    -- (4) Explicit specialization to all 4 calibrated binary table shapes `(m_in, m_ref, m_xor, m_nand)`
+    (∀ (h_maj C : ℕ), 1 ≤ h_maj → ∀ (n₀ : ℕ → ℕ),
+      (∀ᶠ a in atTop, n₀ a ≤ (2 ^ a) ^ C) →
+      ∀ᶠ a in atTop,
+        let D := prmHMask a * dStarCalib h_maj a (prmHMask a)
+        let r_maj := 15 * (kMajCalib a * a)
+        let r_nand := 7 * (kNandCalib a * a)
+        ∀ m_op ∈ ({n₀ a + 2 ^ a + r_maj,
+                   2 ^ a + 2 ^ a + r_maj,
+                   (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + r_maj,
+                   (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + r_nand} : Finset ℕ),
+          (a : ℝ) ^ 2 / 2 ≤ Real.logb 2 (rmDim D m_op : ℝ) ∧
+          Real.logb 2 (rmDim D m_op : ℝ) ≤
+            (C + 7 : ℝ) * (max 32 (h_maj + 8) : ℝ) * (a : ℝ) ^ 2) := by
+  have hD_bounds : ∀ {h_maj a : ℕ}, 1 ≤ h_maj → 16 ≤ a →
+      a ≤ prmHMask a * dStarCalib h_maj a (prmHMask a) ∧
+      prmHMask a * dStarCalib h_maj a (prmHMask a) ≤ max 32 (h_maj + 8) * a := by
+    intro h_maj a hh ha
+    have hh_mask1 : 1 ≤ prmHMask a := by
+      have := prmHMask_ge_ten (show 8 ≤ a by omega); omega
+    have hlo : a ≤ prmHMask a * dStarCalib h_maj a (prmHMask a) := by
+      have h1 : a ≤ h_maj * a + 1 := by
+        calc a = 1 * a := (one_mul a).symm
+          _ ≤ h_maj * a := Nat.mul_le_mul_right a hh
+          _ ≤ h_maj * a + 1 := Nat.le_succ _
+      exact h1.trans (dStarCalib_mul_ge hh_mask1)
+    have hclog_le : Nat.clog 2 a ≤ a :=
+      (Nat.clog_le_iff_le_pow (by decide : 1 < 2)).mpr Nat.lt_two_pow_self.le
+    have hh_le_4a : prmHMask a ≤ 4 * a :=
+      (prmHMask_le_four_clog (show 8 ≤ a by omega)).trans (Nat.mul_le_mul_left 4 hclog_le)
+    have hhi : prmHMask a * dStarCalib h_maj a (prmHMask a) ≤ max 32 (h_maj + 8) * a := by
+      unfold dStarCalib
+      set q := (h_maj * a + 1 + (2 * prmHMask a - 1)) / (2 * prmHMask a)
+      by_cases hq8 : 8 ≤ 2 * q
+      · rw [max_eq_right hq8]
+        have hmul_q : (2 * prmHMask a) * q ≤ h_maj * a + 2 * prmHMask a :=
+          (Nat.mul_div_le (h_maj * a + 1 + (2 * prmHMask a - 1)) (2 * prmHMask a)).trans (by omega)
+        calc
+          prmHMask a * (2 * q) = (2 * prmHMask a) * q := by ring
+          _ ≤ h_maj * a + 2 * prmHMask a := hmul_q
+          _ ≤ h_maj * a + 2 * (4 * a) := Nat.add_le_add_left (Nat.mul_le_mul_left 2 hh_le_4a) _
+          _ = (h_maj + 8) * a := by ring
+          _ ≤ max 32 (h_maj + 8) * a := Nat.mul_le_mul_right a (le_max_right _ _)
+      · rw [max_eq_left (le_of_not_ge hq8)]
+        calc
+          prmHMask a * 8 ≤ (4 * a) * 8 := Nat.mul_le_mul_right 8 hh_le_4a
+          _ = 32 * a := by ring
+          _ ≤ max 32 (h_maj + 8) * a := Nat.mul_le_mul_right a (le_max_left _ _)
+    exact ⟨hlo, hhi⟩
+  have hlog_bounds : ∀ {h_maj C a m_op : ℕ}, 1 ≤ h_maj → 16 ≤ a →
+      2 ^ a ≤ m_op → m_op ≤ (2 ^ a) ^ C →
+      let D := prmHMask a * dStarCalib h_maj a (prmHMask a)
+      (a : ℝ) ^ 2 / 2 ≤ Real.logb 2 (rmDim D m_op : ℝ) ∧
+      Real.logb 2 (rmDim D m_op : ℝ) ≤
+        (C + 1 : ℝ) * (max 32 (h_maj + 8) : ℝ) * (a : ℝ) ^ 2 := by
+    intro h_maj C a m_op hh ha hm_lo hm_hi
+    obtain ⟨hD_lo, hD_hi⟩ := hD_bounds hh ha
+    dsimp only
+    refine ⟨?_, ?_⟩
+    · have h1 := table_log_lower ha (show 1 ≤ a by omega)
+        (by simpa using hm_lo : 2 ^ a ≤ 1 * m_op) (show 1 ≤ a by omega) le_rfl hD_lo
+      rwa [show (a : ℝ) * (a : ℝ) / 2 = (a : ℝ) ^ 2 / 2 by ring] at h1
+    · have hm1 : 1 ≤ m_op := (Nat.one_le_pow a 2 (by decide)).trans hm_lo
+      let D := prmHMask a * dStarCalib h_maj a (prmHMask a)
+      have hb : rmDim D m_op ≤ 2 ^ ((1 + a * C) * D) := by
+        rw [pow_mul, pow_add, pow_one, pow_mul 2 a C]
+        exact (rmDim_le_two_mul_pow D hm1).trans
+          (Nat.pow_le_pow_left (Nat.mul_le_mul_left 2 hm_hi) _)
+      have hlog : Real.logb 2 (rmDim D m_op : ℝ) ≤ (((1 + a * C) * D : ℕ) : ℝ) := by
+        apply logb_two_le_of_le_rpow (Nat.cast_pos.mpr (rmDim_pos D m_op))
+        rw [Real.rpow_natCast]
+        exact_mod_cast hb
+      refine hlog.trans ?_
+      have h1a : 1 + a * C ≤ (C + 1) * a := by
+        have : 1 ≤ a := by omega
+        nlinarith
+      have hnat : (1 + a * C) * D ≤ (C + 1) * max 32 (h_maj + 8) * a ^ 2 := by
+        calc
+          (1 + a * C) * D ≤ ((C + 1) * a) * (max 32 (h_maj + 8) * a) :=
+            Nat.mul_le_mul h1a hD_hi
+          _ = (C + 1) * max 32 (h_maj + 8) * a ^ 2 := by ring
+      calc
+        (((1 + a * C) * D : ℕ) : ℝ)
+          ≤ (((C + 1) * max 32 (h_maj + 8) * a ^ 2 : ℕ) : ℝ) := Nat.cast_le.mpr hnat
+        _ = (C + 1 : ℝ) * (max 32 (h_maj + 8) : ℝ) * (a : ℝ) ^ 2 := by push_cast; ring
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro h_maj a hmaj8 ha8
+    refine ⟨dStarCalib_even _ _ _,
+      (show 4 ≤ 8 by decide).trans (dStarCalib_ge_eight _ _ _), ?_⟩
+    unfold dStarCalib
+    have hh10 : 10 ≤ prmHMask a := prmHMask_ge_ten ha8
+    have hq : (h_maj * a + 1 + (2 * prmHMask a - 1)) / (2 * prmHMask a) ≤ a / 2 := by
+      rw [Nat.div_le_iff_le_mul (by omega : 0 < 2 * prmHMask a)]
+      have h1 : h_maj * a ≤ 8 * a := Nat.mul_le_mul_right a hmaj8
+      have hlt : 8 * a < 20 * (a / 2) := by omega
+      have h2 : 20 * (a / 2) ≤ (a / 2) * (2 * prmHMask a) := by
+        calc 20 * (a / 2) = (a / 2) * 20 := mul_comm _ _
+          _ ≤ (a / 2) * (2 * prmHMask a) := Nat.mul_le_mul_left (a / 2) (by omega)
+      omega
+    exact max_le ha8 (by omega)
+  · intro h_maj
+    filter_upwards [eventually_ge_atTop 16, eventually_ge_atTop (2 ^ (h_maj + 2))]
+      with a ha16 hbig
+    refine ⟨dStarCalib_even _ _ _,
+      (show 4 ≤ 8 by decide).trans (dStarCalib_ge_eight _ _ _), ?_⟩
+    unfold dStarCalib
+    have hclog_ge : h_maj + 2 ≤ Nat.clog 2 a :=
+      Nat.pow_le_pow_iff_right (by decide : 1 < 2) |>.mp
+        (hbig.trans (Nat.le_pow_clog (by decide) a))
+    have hmaj_le_a : h_maj + 2 ≤ a :=
+      hclog_ge.trans ((Nat.clog_le_iff_le_pow (by decide : 1 < 2)).mpr Nat.lt_two_pow_self.le)
+    have hcm : Nat.clog 2 a ≤ prmHMask a := by
+      unfold prmHMask
+      have hbase : a ≤ prmLSum a := by
+        unfold prmLSum
+        have : 4 * a ≤ a ^ 3 := by
+          rw [pow_succ]; exact Nat.mul_le_mul_right _ (by nlinarith)
+        omega
+      have hc : Nat.clog 2 a ≤ Nat.clog 2 (prmLSum a) :=
+        Nat.clog_mono_right 2 hbase
+      omega
+    have hh_ge : h_maj + 2 ≤ prmHMask a := hclog_ge.trans hcm
+    have hq : (h_maj * a + 1 + (2 * prmHMask a - 1)) / (2 * prmHMask a) ≤ a / 2 := by
+      rw [Nat.div_le_iff_le_mul (by omega : 0 < 2 * prmHMask a)]
+      have hmul1 : (a / 2) * (2 * (h_maj + 2)) ≤ (a / 2) * (2 * prmHMask a) :=
+        Nat.mul_le_mul_left (a / 2) (by omega)
+      have hmul2 : h_maj * a < (a / 2) * (2 * (h_maj + 2)) := by
+        have hdiv2 : a ≤ 2 * (a / 2) + 1 := by omega
+        have h1 : h_maj * a ≤ h_maj * (2 * (a / 2) + 1) := Nat.mul_le_mul_left h_maj hdiv2
+        have h2 : h_maj < 4 * (a / 2) := by omega
+        nlinarith [h1, h2]
+      omega
+    exact max_le (by omega) (by omega)
+  · intro h_maj C hh m hm
+    filter_upwards [hm, eventually_ge_atTop 16] with a hm_a ha16
+    obtain ⟨hD_lo, hD_hi⟩ := hD_bounds hh ha16
+    obtain ⟨hlog_lo, hlog_hi⟩ := hlog_bounds hh ha16 hm_a.1 hm_a.2
+    exact ⟨hD_lo, hD_hi, hlog_lo, hlog_hi⟩
+  · intro h_maj C hh n₀ hn₀
+    filter_upwards [hn₀, eventually_ge_atTop 16] with a hn₀_a ha16
+    dsimp only
+    intro m_op hm_mem
+    obtain ⟨hrmaj_le, hrnand_le⟩ := binary_seed_bounds (show 8 ≤ a by omega)
+    have hn_ge : 32 ≤ 2 ^ a := by
+      calc 32 = 2 ^ 5 := by decide
+        _ ≤ 2 ^ a := Nat.pow_le_pow_right (by decide) (by omega)
+    have hm_bounds : 2 ^ a ≤ m_op ∧ m_op ≤ (2 ^ a) ^ (C + 6) := by
+      have hnC : (2 ^ a) ^ C ≤ (2 ^ a) ^ (C + 1) :=
+        Nat.pow_le_pow_right (by omega) (by omega)
+      have hn1 : 2 ^ a ≤ (2 ^ a) ^ (C + 1) :=
+        Nat.le_self_pow (by omega) (2 ^ a)
+      have h32_pow : 32 * (2 ^ a) ^ (C + 1) ≤ (2 ^ a) ^ (C + 6) := by
+        rw [show C + 6 = 5 + (C + 1) by omega, pow_add (2 ^ a) 5 (C + 1)]
+        have : 32 ≤ (2 ^ a) ^ 5 :=
+          hn_ge.trans (Nat.le_self_pow (by decide) _)
+        exact Nat.mul_le_mul_right _ this
+      simp only [Finset.mem_insert, Finset.mem_singleton] at hm_mem
+      rcases hm_mem with rfl | rfl | rfl | rfl <;> exact ⟨by omega, by omega⟩
+    have hres := hlog_bounds (C := C + 6) hh ha16 hm_bounds.1 hm_bounds.2
+    dsimp only at hres
+    rwa [show (↑(C + 6) + 1 : ℝ) = (C + 7 : ℝ) by push_cast; ring] at hres
+
+
 end RMCompactHE

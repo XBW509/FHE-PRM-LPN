@@ -6,7 +6,7 @@ noncomputable section
 namespace RMCompactHE
 open scoped Classical
 
-private theorem trace_pi_map {α β : Type*} {m : ℕ} (ds : Fin m → FinDist α) (f : α → β) :
+theorem piFin_map {α β : Type*} {m : ℕ} (ds : Fin m → FinDist α) (f : α → β) :
     (FinDist.piFin ds).map (fun xs i => f (xs i)) =
       FinDist.piFin (fun i => (ds i).map f) := by
   induction m with
@@ -70,7 +70,7 @@ theorem traceStep_forget {a n₀ w w' : ℕ} (cfg : EncodingConfig a n₀)
     (prev : TraceLayer (2^a) w) :
     (traceStep cfg δmid δinv Sin Smid v gates evk prev).map Prod.fst =
       FinDist.piFin (fun j => evalGateHom cfg evk prev.1 (gates j)) := by
-  have h := trace_pi_map (fun j => traceGate cfg δmid Smid v evk prev.1 (gates j)) Prod.fst
+  have h := piFin_map (fun j => traceGate cfg δmid Smid v evk prev.1 (gates j)) Prod.fst
   simp only [traceGate_forget] at h
   refine Eq.trans ?_ h
   ext x

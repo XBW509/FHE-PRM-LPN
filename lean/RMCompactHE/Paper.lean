@@ -59,5 +59,46 @@ example := @dyadic_pk_law
 example := @dyadic_enc_law
 example := @decByLength_correct
 
+example := @rm_min_dist_exact
+example := @rm_dual_code_iff
+example := @relaxedLeveledHESpec_pad_and_actualEvk
+example := @erm_top_degree_support
+example := @ermRate_lt_quarter_of_eight_mul
+example := @ermRate_calib_mem_interval
+example := @prmLambdaReal_branches
+example := @quasiPolyPRMLPNAssumption_iff_real
+example := @eval_twoBlockXorPoly
+example := @eval_twoBlockNandPoly
+example := @prmHMask_mul_le_two_pow
+example := @CircPRMAssumption1Paper
+example := @circPRMAssumption1_imp_paper
+example := @CircPRMAssumption2Paper
+example := @circPRMAssumption2_imp_paper
+example := @prop_binary_tables
+example := @rem_brakerski_fhe
+example := @Learning.no_pac_circuit
+example := @Learning.no_weak_learner_eval
+example := @Learning.no_pac_circuit_eval
+example := @Learning.no_weak_learner_relaxed
+example := @Learning.no_pac_circuit_relaxed
+example := @Learning.no_weak_learner_fhe
+example := @Learning.no_pac_circuit_fhe
+example := @Learning.no_weak_learner_paperDec
+example := @Learning.no_pac_circuit_paperDec
+example := @Learning.rem_brakerski_learning_full
+example := @isLinear_padToDepth
+example := @linearLeveledHESpec_pad_and_circuitEvalTime
+example := @balancedXorTree
+example := @compileLinearForm
+example := @compileLinearForm_spec
+example := @cor_fhe_cpa_part_a_theta
+example := @cor_fhe_cpa_part_a_paper
+example := @cor_fhe_cpa_part_b2_lookup_bounds
+example := @partB_lambda_growth
+example := @cor_fhe_cpa_fhe_paper_domain
+example := @RandomizedLeveledReuse
+example := @ithm_lhe_full
+example := @ithm_fhe_full
+
 end
 end RMCompactHE.Paper

@@ -1,4 +1,6 @@
 import RMCompactHE.Security
+import RMCompactHE.Sizes
+import RMCompactHE.PaperAlgorithm
 
 /-! # Algorithm 1 and the dyadic witness of Corollary 7.6(a)
 Sampling a bit tests whether an entire uniform word is zero. All products
@@ -166,6 +168,165 @@ theorem dyadic_coin_bounds (l : ℕ) (hl : 256 ≤ l) :
     nlinarith [Nat.zero_le (l^4 * (Nat.clog 2 l))]
   · exact (Nat.mul_le_mul_right _ (Nat.add_le_add (Nat.mul_le_mul_left 2 hN) hn)).trans_eq
       (by ring)
+
+
+open scoped BigOperators
+open Finset Filter
+
+/-! ### 3. Corollary 7.6(a) Untagged Algorithm 1 & Table 1 Key Sizes (`Security.lean`, `security.tex:124`) -/
+
+/-- **Corollary 7.6(a) Full Paper Bundle** (`security.tex:124, 134-136`, `intro.tex:79, 122` Table 1):
+Extends `cor_fhe_cpa_part_a_theta` for every `N : ℕ → ℕ` with `∀ l, 2 ^ aPartA l < N l` and
+`N = Θ(λ²)` with:
+1. `PartAConclusionAt` and `PartACircuitErrorAt` (`(5|C| + 1) · 2^{-Ω(λ)}` circuit error);
+2. Untagged Algorithm 1 `paperDec` fresh (`paperEnc`) and evaluated (`packPaperCt`) correctness;
+3. Actual `BitEncoding.bitLen` polynomial client sizes (`|pk|, |sk| = O(λ⁴)`, `|ct₀| = O(λ²)`);
+4. Table 1 exact `L = 0` (`|evk| = |K_in|`) vs `L ≥ 1` (`L · 2^{Θ(log² λ)}` binary and
+   `L · 2^{Θ(log λ loglog λ)}` two-block) evaluation-key bit-length bounds. -/
+theorem cor_fhe_cpa_part_a_paper {N : ℕ → ℕ}
+    (hgt : ∀ l, 2 ^ aPartA l < N l)
+    (htheta : Asymptotics.IsTheta Filter.atTop (fun l => (N l : ℝ)) (fun l => (l : ℝ) ^ 2))
+    (𝓜 : CompModel) (hLPN : SubexpLowNoiseLPNAssumption 𝓜)
+    (hPRM : QuasiPolyPRMLPNAssumption 𝓜) :
+    let hpos : ∀ l, 1 ≤ N l := fun l =>
+      Nat.succ_le_of_lt (lt_of_le_of_lt (Nat.zero_le _) (hgt l))
+    ∃ (T U C_cl : ℕ) (r : ℝ), 0 < r ∧ ∀ d₀ (hd₀ : d₀ = 4 ∨ d₀ = 8),
+      let cfgBin (lam : ℕ) := binCorCfgFamily (aPartA lam) (N lam)
+      let cfgTwoB (lam : ℕ) := twoBCorCfgFamilyOf d₀ hd₀ (aPartA lam) (N lam)
+      let schemeBin := mkLeveledHEScheme aPartA N hpos cfgBin
+      let schemeTwoB := mkLeveledHEScheme aPartA N hpos cfgTwoB
+      PartAConclusionAt N hpos 𝓜 d₀ hd₀ T U (fun l => r * l) ∧
+      PartACircuitErrorAt N hpos d₀ hd₀ T (fun l => r * l) ∧
+      -- Untagged Algorithm 1 `paperDec` fresh & evaluated correctness:
+      (∀ (lam : ℕ) (pk : PubKey (N lam) (2 ^ aPartA lam))
+          (sk : FullSecKey (N lam) (2 ^ aPartA lam)) (b₀ : F2),
+        (paperEnc (hgt lam) pk b₀).prob (fun w => paperDec sk w ≠ some b₀) =
+          (encDist (hpos lam) pk b₀).prob (fun c => decWithKey sk.1 c ≠ b₀)) ∧
+      (∀ lam ≥ T, ∀ (L μ : ℕ) (_hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
+        ((paperKeyGen (hgt lam) (cfgBin lam) L).bind fun ⟨pk, evk, sk⟩ =>
+          (FinDist.piFin fun i => encDist (hpos lam) pk (b i)).bind fun cts =>
+            (leveledEval (cfgBin lam) evk C cts).map fun ctC => (sk, packPaperCt ctC)).prob
+          (fun p => paperDec p.1 p.2 ≠ some (C.eval b)) ≤
+          ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 4096)) ∧
+        ((paperKeyGen (hgt lam) (cfgTwoB lam) L).bind fun ⟨pk, evk, sk⟩ =>
+          (FinDist.piFin fun i => encDist (hpos lam) pk (b i)).bind fun cts =>
+            (leveledEval (cfgTwoB lam) evk C cts).map fun ctC => (sk, packPaperCt ctC)).prob
+          (fun p => paperDec p.1 p.2 ≠ some (C.eval b)) ≤
+          ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 4096))) ∧
+      -- Actual `BitEncoding.bitLen` polynomial bounds on `PK`, `CT0`, and `FullSecKey`:
+      (∀ (lam L : ℕ), 1 ≤ lam →
+        (schemeBin.bitPK lam L).bitLen ≤ C_cl * lam ^ 4 ∧
+        (schemeTwoB.bitPK lam L).bitLen ≤ C_cl * lam ^ 4 ∧
+        (schemeBin.bitCT0 lam L).bitLen ≤ C_cl * lam ^ 2 ∧
+        (schemeTwoB.bitCT0 lam L).bitLen ≤ C_cl * lam ^ 2 ∧
+        (inferInstance : BitEncoding (FullSecKey (N lam) (2 ^ aPartA lam))).bitLen ≤
+          C_cl * lam ^ 4) ∧
+      -- Table 1 exact `L = 0` (`|evk| = |K_in|`) vs `L ≥ 1` (`L · 2^{Θ(...)}`) structure:
+      (∀ lam : ℕ,
+        (schemeBin.bitEVK lam 0).bitLen =
+          2 * 2 ^ aPartA lam *
+            rmDim ((cfgBin lam).h_mask * (cfgBin lam).dStar)
+              (N lam + 2 ^ aPartA lam + (cfgBin lam).r_maj) ∧
+        (schemeTwoB.bitEVK lam 0).bitLen =
+          2 * 2 ^ aPartA lam *
+            rmDim ((cfgTwoB lam).h_mask * (cfgTwoB lam).dStar)
+              (N lam + 2 ^ aPartA lam + (cfgTwoB lam).r_maj)) ∧
+      (∀ lam ≥ T, ∀ L : ℕ, 1 ≤ L →
+        (L : ℝ) * (2 : ℝ) ^ ((Real.logb 2 (lam : ℝ)) ^ 2) ≤
+          ((schemeBin.bitEVK lam L).bitLen : ℝ) ∧
+        ((schemeBin.bitEVK lam L).bitLen : ℝ) ≤
+          2 * (L : ℝ) * (2 : ℝ) ^ ((900 : ℝ) * (Real.logb 2 (lam : ℝ)) ^ 2)) ∧
+      (∀ lam ≥ U, ∀ L : ℕ, 1 ≤ L →
+        (L : ℝ) * (2 : ℝ) ^ (Real.logb 2 (lam : ℝ) * Real.logb 2 (Real.logb 2 (lam : ℝ))) ≤
+          ((schemeTwoB.bitEVK lam L).bitLen : ℝ) ∧
+        ((schemeTwoB.bitEVK lam L).bitLen : ℝ) ≤
+          2 * (L : ℝ) *
+            (2 : ℝ) ^ ((3200 : ℝ) * (Real.logb 2 (lam : ℝ) * Real.logb 2 (Real.logb 2 (lam : ℝ))))) := by
+  dsimp only
+  let hpos : ∀ l, 1 ≤ N l := fun l =>
+    Nat.succ_le_of_lt (lt_of_le_of_lt (Nat.zero_le _) (hgt l))
+  obtain ⟨T, U, r, hr, hA⟩ := cor_fhe_cpa_part_a_theta hgt htheta 𝓜 hLPN hPRM
+  -- Polynomial upper bounds `N l ≤ K * l^2` eventually -> global `C_cl`:
+  obtain ⟨C_hi, _, hChi⟩ := htheta.1.exists_pos
+  obtain ⟨l₀, hl₀⟩ := Filter.eventually_atTop.mp hChi.bound
+  let K : ℕ := Nat.ceil C_hi + 1
+  have hN_eventually : ∀ l ≥ max 256 l₀, N l ≤ K * l ^ 2 := by
+    intro l hl
+    have hx := hl₀ l ((le_max_right 256 l₀).trans hl)
+    rw [Real.norm_of_nonneg (Nat.cast_nonneg _), Real.norm_of_nonneg (sq_nonneg _)] at hx
+    have hK : C_hi ≤ (K : ℝ) := (Nat.le_ceil C_hi).trans (by dsimp [K]; push_cast; linarith)
+    exact_mod_cast (hx.trans (mul_le_mul_of_nonneg_right hK (sq_nonneg _)))
+  obtain ⟨C_N, hCN1, hCN⟩ := eventually_poly_to_all hN_eventually
+  let C_cl : ℕ := 4 * C_N * C_N
+  refine ⟨T, U, C_cl, r, hr, fun d₀ hd₀ => ?_⟩
+  obtain ⟨hconcl, herr⟩ := hA d₀ hd₀
+  refine ⟨hconcl, herr, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro lam pk sk b₀
+    exact paperDec_on_encryption (hgt lam) pk sk b₀
+  · intro lam hlam L μ hμ C b
+    obtain ⟨hb, ht⟩ := herr lam hlam L μ hμ C b
+    rw [paperDec_on_evaluation (hgt lam) (binCorCfgFamily (aPartA lam) (N lam)) C b,
+        paperDec_on_evaluation (hgt lam) (twoBCorCfgFamilyOf d₀ hd₀ (aPartA lam) (N lam)) C b]
+    exact ⟨hb, ht⟩
+  · intro lam L hlam1
+    have hN_le : N lam ≤ C_N * lam ^ 2 := hCN lam hlam1
+    have hn_le : 2 ^ aPartA lam ≤ C_N * lam ^ 2 := (hgt lam).le.trans hN_le
+    have hbasic := Sizes.basicSizes (N lam) (2 ^ aPartA lam)
+    have h1 : N lam * (N lam + 2 ^ aPartA lam) ≤ C_cl * lam ^ 4 := by
+      calc
+        N lam * (N lam + 2 ^ aPartA lam)
+          ≤ (C_N * lam ^ 2) * (C_N * lam ^ 2 + C_N * lam ^ 2) :=
+            Nat.mul_le_mul hN_le (Nat.add_le_add hN_le hn_le)
+        _ = 2 * C_N * C_N * lam ^ 4 := by ring
+        _ ≤ C_cl * lam ^ 4 := Nat.mul_le_mul_right _ (by dsimp [C_cl]; nlinarith only [hCN1])
+    have h2 : N lam + 2 ^ aPartA lam ≤ C_cl * lam ^ 2 := by
+      calc
+        N lam + 2 ^ aPartA lam ≤ C_N * lam ^ 2 + C_N * lam ^ 2 := Nat.add_le_add hN_le hn_le
+        _ = (2 * C_N) * lam ^ 2 := by ring
+        _ ≤ C_cl * lam ^ 2 := Nat.mul_le_mul_right _ (by dsimp [C_cl]; nlinarith only [hCN1])
+    have h3 : N lam * 2 ^ aPartA lam + (2 ^ aPartA lam) ^ 2 ≤ C_cl * lam ^ 4 := by
+      calc
+        N lam * 2 ^ aPartA lam + (2 ^ aPartA lam) ^ 2
+          ≤ (C_N * lam ^ 2) * (C_N * lam ^ 2) + (C_N * lam ^ 2) ^ 2 :=
+            Nat.add_le_add (Nat.mul_le_mul hN_le hn_le) (Nat.pow_le_pow_left hn_le 2)
+        _ = 2 * C_N * C_N * lam ^ 4 := by ring
+        _ ≤ C_cl * lam ^ 4 := Nat.mul_le_mul_right _ (by dsimp [C_cl]; nlinarith only [hCN1])
+    change (inferInstance : BitEncoding (PubKey (N lam) (2 ^ aPartA lam))).bitLen ≤ _ ∧
+      (inferInstance : BitEncoding (PubKey (N lam) (2 ^ aPartA lam))).bitLen ≤ _ ∧
+      (inferInstance : BitEncoding (Ct (N lam) (2 ^ aPartA lam))).bitLen ≤ _ ∧
+      (inferInstance : BitEncoding (Ct (N lam) (2 ^ aPartA lam))).bitLen ≤ _ ∧ _
+    rw [hbasic.1, hbasic.2.2.1, hbasic.2.1]
+    exact ⟨h1, h1, h2, h2, h3⟩
+  · intro lam
+    have hk1 := (Sizes.actualKeys (aPartA lam) (N lam) 0 (binCorCfgFamily (aPartA lam) (N lam))).1
+    have hk2 := (Sizes.actualKeys (aPartA lam) (N lam) 0
+      (twoBCorCfgFamilyOf d₀ hd₀ (aPartA lam) (N lam))).1
+    simp only [zero_mul, add_zero] at hk1 hk2
+    exact ⟨hk1, hk2⟩
+  · intro lam hlam L hL1
+    have hb := hconcl.2.2.2.1 lam hlam L
+    have hL_r : (1 : ℝ) ≤ (L : ℝ) := by exact_mod_cast hL1
+    refine ⟨?_, ?_⟩
+    · calc
+        (L : ℝ) * (2 : ℝ) ^ ((Real.logb 2 (lam : ℝ)) ^ 2)
+          ≤ ((L : ℝ) + 1) * (2 : ℝ) ^ ((Real.logb 2 (lam : ℝ)) ^ 2) :=
+            mul_le_mul_of_nonneg_right (by linarith only [hL_r]) (Real.rpow_nonneg (by norm_num) _)
+        _ ≤ _ := hb.2.2.1
+    · refine hb.2.2.2.1.trans (hb.2.2.2.2.trans ?_)
+      exact mul_le_mul_of_nonneg_right (by linarith only [hL_r]) (Real.rpow_nonneg (by norm_num) _)
+  · intro lam hlam L hL1
+    have ht := hconcl.2.2.2.2.1 lam hlam L
+    have hL_r : (1 : ℝ) ≤ (L : ℝ) := by exact_mod_cast hL1
+    refine ⟨?_, ?_⟩
+    · calc
+        (L : ℝ) * (2 : ℝ) ^ (Real.logb 2 (lam : ℝ) * Real.logb 2 (Real.logb 2 (lam : ℝ)))
+          ≤ ((L : ℝ) + 1) *
+              (2 : ℝ) ^ (Real.logb 2 (lam : ℝ) * Real.logb 2 (Real.logb 2 (lam : ℝ))) :=
+            mul_le_mul_of_nonneg_right (by linarith only [hL_r]) (Real.rpow_nonneg (by norm_num) _)
+        _ ≤ _ := ht.2.2.1
+    · refine ht.2.2.2.1.trans (ht.2.2.2.2.trans ?_)
+      exact mul_le_mul_of_nonneg_right (by linarith only [hL_r]) (Real.rpow_nonneg (by norm_num) _)
+
 
 end
 end RMCompactHE

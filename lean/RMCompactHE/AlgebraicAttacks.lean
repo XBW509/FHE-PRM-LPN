@@ -4103,4 +4103,1697 @@ theorem thm_pfaffian_lpn
 
 
 
+
+/-! ### 2. Section 5.2: Odd-Degree Partial-Derivative Attack Regimes (`cryptanalysis.tex:81`, `intro.tex:47`) -/
+
+private lemma flattening_recovery_of_gap
+    {n dStar m h_mask L_sum s_vars t : ℕ} {c_err : ℝ}
+    (hs_m : s_vars ≤ m) (ht_D : t ≤ h_mask * dStar)
+    (hR_lt : flatteningRankBound s_vars dStar h_mask L_sum t < s_vars.choose t)
+    (hgap : ((n * s_vars.choose t + flatteningRankBound s_vars dStar h_mask L_sum t : ℕ) : ℝ) +
+      c_err * (n : ℝ) + 1 ≤ (((s_vars - t).choose (h_mask * dStar - t) : ℕ) : ℝ)) :
+    flatteningRankBound s_vars dStar h_mask L_sum t < s_vars.choose t ∧
+    s_vars.choose (h_mask * dStar - t) ≤ rmDim (h_mask * dStar) m ∧
+    ∀ s : Fin n → F2,
+      1 - (2 : ℝ) ^ (-c_err * (n : ℝ)) ≤
+        ((FinDist.unifType (Fin n → RM (h_mask * dStar) m)).prod
+          (ERM dStar m h_mask L_sum)).prob
+          (fun UE =>
+            let Y : RM (h_mask * dStar) m :=
+              ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+               BoolPoly.isDegLe_add
+                 (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                   BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                 UE.2.2⟩
+            flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s) := by
+  refine ⟨hR_lt, choose_le_rmDim hs_m (Nat.sub_le _ _), fun s => ?_⟩
+  have h53 := ((thm_flattening n).2.1 (dStar := dStar) (m := m) (h_mask := h_mask)
+    (L_sum := L_sum) (Fin.castLEEmb hs_m) ht_D).2.2 hR_lt s
+  refine le_trans ?_ h53
+  let R_s := flatteningRankBound s_vars dStar h_mask L_sum t
+  let C_col := (s_vars - t).choose (h_mask * dStar - t)
+  have hchoose_pos : 1 ≤ s_vars.choose t := by omega
+  have hn_le : n ≤ n * s_vars.choose t + R_s := by
+    calc
+      n = n * 1 := (mul_one n).symm
+      _ ≤ n * s_vars.choose t := Nat.mul_le_mul_left n hchoose_pos
+      _ ≤ n * s_vars.choose t + R_s := Nat.le_add_right _ _
+  have h2n_le : ((2 : ℝ) ^ n) ≤ (2 : ℝ) ^ (n * s_vars.choose t + R_s) :=
+    pow_le_pow_right₀ (by norm_num) hn_le
+  suffices hub : (((2 : ℝ) ^ (n * s_vars.choose t + R_s)) + ((2 : ℝ) ^ n)) *
+      (((2 : ℝ) ^ C_col)⁻¹) ≤ (2 : ℝ) ^ (-c_err * (n : ℝ)) by
+    linarith
+  calc
+    (((2 : ℝ) ^ (n * s_vars.choose t + R_s)) + ((2 : ℝ) ^ n)) * (((2 : ℝ) ^ C_col)⁻¹)
+      ≤ (2 * ((2 : ℝ) ^ (n * s_vars.choose t + R_s))) * (((2 : ℝ) ^ C_col)⁻¹) :=
+        mul_le_mul_of_nonneg_right (by linarith) (by positivity)
+    _ = (2 : ℝ) ^ ((1 : ℝ) + ((n * s_vars.choose t + R_s : ℕ) : ℝ) - (C_col : ℝ)) := by
+        rw [show (2 : ℝ) * (2 : ℝ) ^ (n * s_vars.choose t + R_s) =
+              (2 : ℝ) ^ (1 : ℝ) * (2 : ℝ) ^ (((n * s_vars.choose t + R_s : ℕ) : ℝ)) by
+              rw [Real.rpow_one, Real.rpow_natCast],
+            ← Real.rpow_add (by norm_num),
+            show (((2 : ℝ) ^ C_col)⁻¹) = (2 : ℝ) ^ (-(C_col : ℝ)) by
+              rw [Real.rpow_neg (by norm_num), Real.rpow_natCast],
+            ← Real.rpow_add (by norm_num), sub_eq_add_neg]
+    _ ≤ (2 : ℝ) ^ (-c_err * (n : ℝ)) :=
+        Real.rpow_le_rpow_of_exponent_le (by norm_num) (by dsimp [R_s, C_col] at hgap ⊢; linarith)
+
+/-- Helper: whenever `t + 2 ≤ DStar - t`, `DStar + t + 2 ≤ s_vars`, `1 ≤ t`, `c_s * n ≤ s_vars` (`c_s > 0`),
+`R_s < s_vars.choose t`, and `((s_vars - 2 * t - 1 : ℕ) : ℝ) ^ 2 ≥ 4 * (t + 2 : ℝ) ^ 2 * (2 * (n : ℝ) + 2 / c_s + 2)`
+and `4 * (t : ℝ) ^ 2 ≤ (s_vars : ℝ)`, we have `n * s_vars.choose t + R_s + n + 1 ≤ (s_vars - t).choose (DStar - t)`. -/
+private lemma gap_of_deg_diff_two
+    {n s_vars t DStar R_s : ℕ} {c_s : ℝ} (hc_s : 0 < c_s)
+    (ht1 : 1 ≤ t) (ht2 : t + 2 ≤ DStar - t) (hs_big : DStar + t + 2 ≤ s_vars)
+    (hs_lb : c_s * (n : ℝ) ≤ (s_vars : ℝ))
+    (hR_lt : R_s < s_vars.choose t)
+    (h4t : 4 * (t : ℝ) ^ 2 ≤ (s_vars : ℝ))
+    (hquad : 4 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 * (n : ℝ) + 2 / c_s + 2) ≤
+      ((s_vars - 2 * t - 1 : ℕ) : ℝ) ^ 2) :
+    ((n * s_vars.choose t + R_s : ℕ) : ℝ) + 1 * (n : ℝ) + 1 ≤
+      (((s_vars - t).choose (DStar - t) : ℕ) : ℝ) := by
+  have hunim : (s_vars - t).choose (t + 2) ≤ (s_vars - t).choose (DStar - t) :=
+    choose_unimodal_interval ht2 (by omega)
+  have hstep1 := Nat.choose_succ_right_eq (s_vars - t) t
+  have hstep2 := Nat.choose_succ_right_eq (s_vars - t) (t + 1)
+  have hprod_nat : (s_vars - t).choose (t + 2) * ((t + 2) * (t + 1)) =
+      (s_vars - t).choose t * ((s_vars - 2 * t) * (s_vars - 2 * t - 1)) := by
+    have hs1 : s_vars - t - t = s_vars - 2 * t := by omega
+    have hs2 : s_vars - t - (t + 1) = s_vars - 2 * t - 1 := by omega
+    rw [hs1] at hstep1
+    rw [hs2] at hstep2
+    calc
+      (s_vars - t).choose (t + 2) * ((t + 2) * (t + 1))
+        = ((s_vars - t).choose (t + 1 + 1) * (t + 1 + 1)) * (t + 1) := by ring
+      _ = ((s_vars - t).choose (t + 1) * (s_vars - 2 * t - 1)) * (t + 1) := by rw [← hstep2]
+      _ = ((s_vars - t).choose (t + 1) * (t + 1)) * (s_vars - 2 * t - 1) := by ring
+      _ = ((s_vars - t).choose t * (s_vars - 2 * t)) * (s_vars - 2 * t - 1) := by rw [← hstep1]
+      _ = (s_vars - t).choose t * ((s_vars - 2 * t) * (s_vars - 2 * t - 1)) := by ring
+  -- Also `2 * (s_vars - t).choose t ≥ s_vars.choose t`:
+  have hhalf_choose : (1 / 2 : ℝ) * (s_vars.choose t : ℝ) ≤ ((s_vars - t).choose t : ℝ) := by
+    have hs_pos : (0 : ℝ) < (s_vars : ℝ) := by
+      have : 1 ≤ s_vars := by omega
+      exact_mod_cast this
+    have hnat_cmp := sub_two_pow_mul_choose_le (s := s_vars) (t := t) (by omega)
+    have hr_cmp : (((s_vars - 2 * t : ℕ) : ℝ) / (s_vars : ℝ)) ^ t * (s_vars.choose t : ℝ) ≤
+        ((s_vars - t).choose t : ℝ) := by
+      rw [div_pow, div_mul_eq_mul_div, div_le_iff₀ (by positivity : (0 : ℝ) < (s_vars : ℝ) ^ t)]
+      have : (((s_vars - 2 * t) ^ t * s_vars.choose t : ℕ) : ℝ) ≤
+          ((s_vars ^ t * (s_vars - t).choose t : ℕ) : ℝ) := by exact_mod_cast hnat_cmp
+      push_cast at this
+      linarith
+    have h1_sub : (1 / 2 : ℝ) ≤ (((s_vars - 2 * t : ℕ) : ℝ) / (s_vars : ℝ)) ^ t := by
+      have hcast_sub : ((s_vars - 2 * t : ℕ) : ℝ) = (s_vars : ℝ) - 2 * (t : ℝ) := by
+        rw [Nat.cast_sub (by omega)]; push_cast; ring
+      rw [hcast_sub, show ((s_vars : ℝ) - 2 * (t : ℝ)) / (s_vars : ℝ) =
+            1 - (2 * (t : ℝ)) / (s_vars : ℝ) by field_simp [hs_pos.ne']]
+      have hx0 : 0 ≤ (2 * (t : ℝ)) / (s_vars : ℝ) := by positivity
+      have hx1 : (2 * (t : ℝ)) / (s_vars : ℝ) ≤ 1 := by
+        rw [div_le_one hs_pos]
+        have : 2 * t ≤ s_vars := by omega
+        exact_mod_cast this
+      have hbern := one_sub_mul_le_pow_one_sub' hx0 hx1 t
+      have ht2_div : (t : ℝ) * ((2 * (t : ℝ)) / (s_vars : ℝ)) ≤ 1 / 2 := by
+        rw [mul_div_assoc', div_le_iff₀ hs_pos]
+        linarith
+      linarith
+    exact (mul_le_mul_of_nonneg_right h1_sub (Nat.cast_nonneg _)).trans hr_cmp
+  have hstep_ge : (2 * (n : ℝ) + 2 / c_s + 2) * (s_vars.choose t : ℝ) ≤
+      (((s_vars - t).choose (t + 2) : ℕ) : ℝ) := by
+    have hprod_r : (((s_vars - t).choose (t + 2) : ℕ) : ℝ) * (((t + 2 : ℕ) : ℝ) * ((t + 1 : ℕ) : ℝ)) =
+        (((s_vars - t).choose t : ℕ) : ℝ) *
+          (((s_vars - 2 * t : ℕ) : ℝ) * ((s_vars - 2 * t - 1 : ℕ) : ℝ)) := by
+      exact_mod_cast hprod_nat
+    have hden_le : ((t + 2 : ℕ) : ℝ) * ((t + 1 : ℕ) : ℝ) ≤ ((t + 2 : ℕ) : ℝ) ^ 2 := by
+      have : ((t + 1 : ℕ) : ℝ) ≤ ((t + 2 : ℕ) : ℝ) := by exact_mod_cast Nat.le_succ (t + 1)
+      nlinarith
+    have hnum_ge : ((s_vars - 2 * t - 1 : ℕ) : ℝ) ^ 2 ≤
+        ((s_vars - 2 * t : ℕ) : ℝ) * ((s_vars - 2 * t - 1 : ℕ) : ℝ) := by
+      have : ((s_vars - 2 * t - 1 : ℕ) : ℝ) ≤ ((s_vars - 2 * t : ℕ) : ℝ) :=
+        by exact_mod_cast (Nat.sub_le (s_vars - 2 * t) 1)
+      nlinarith
+    have h1 : (((s_vars - t).choose (t + 2) : ℕ) : ℝ) * ((t + 2 : ℕ) : ℝ) ^ 2 ≥
+        ((1 / 2 : ℝ) * (s_vars.choose t : ℝ)) * ((s_vars - 2 * t - 1 : ℕ) : ℝ) ^ 2 := by
+      calc
+        (((s_vars - t).choose (t + 2) : ℕ) : ℝ) * ((t + 2 : ℕ) : ℝ) ^ 2
+          ≥ (((s_vars - t).choose (t + 2) : ℕ) : ℝ) * (((t + 2 : ℕ) : ℝ) * ((t + 1 : ℕ) : ℝ)) :=
+            mul_le_mul_of_nonneg_left hden_le (Nat.cast_nonneg _)
+        _ = (((s_vars - t).choose t : ℕ) : ℝ) *
+              (((s_vars - 2 * t : ℕ) : ℝ) * ((s_vars - 2 * t - 1 : ℕ) : ℝ)) := hprod_r
+        _ ≥ ((1 / 2 : ℝ) * (s_vars.choose t : ℝ)) * ((s_vars - 2 * t - 1 : ℕ) : ℝ) ^ 2 :=
+            mul_le_mul hhalf_choose hnum_ge (by positivity) (Nat.cast_nonneg _)
+    have h2 : ((1 / 2 : ℝ) * (s_vars.choose t : ℝ)) *
+        (4 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 * (n : ℝ) + 2 / c_s + 2)) ≤
+        (((s_vars - t).choose (t + 2) : ℕ) : ℝ) * ((t + 2 : ℕ) : ℝ) ^ 2 :=
+      (mul_le_mul_of_nonneg_left hquad (by positivity)).trans h1
+    have hpos_t2 : (0 : ℝ) < ((t + 2 : ℕ) : ℝ) ^ 2 := by positivity
+    nlinarith
+  have hchoose_ge_s : (s_vars : ℝ) ≤ (s_vars.choose t : ℝ) :=
+    by exact_mod_cast (choose_ge_self ht1 (by omega))
+  have hchoose_ge1 : (1 : ℝ) ≤ (s_vars.choose t : ℝ) := by
+    have : 1 ≤ s_vars.choose t := by omega
+    exact_mod_cast this
+  have hcs_mul : (2 / c_s) * (s_vars.choose t : ℝ) ≥ 2 * (n : ℝ) := by
+    calc
+      (2 / c_s) * (s_vars.choose t : ℝ) ≥ (2 / c_s) * (s_vars : ℝ) :=
+        mul_le_mul_of_nonneg_left hchoose_ge_s (by positivity)
+      _ ≥ (2 / c_s) * (c_s * (n : ℝ)) :=
+        mul_le_mul_of_nonneg_left hs_lb (by positivity)
+      _ = 2 * (n : ℝ) := by field_simp [hc_s.ne']
+  have hR_le : (R_s : ℝ) ≤ (s_vars.choose t : ℝ) := by exact_mod_cast hR_lt.le
+  have hunim_r : (((s_vars - t).choose (t + 2) : ℕ) : ℝ) ≤
+      (((s_vars - t).choose (DStar - t) : ℕ) : ℝ) := by exact_mod_cast hunim
+  push_cast
+  nlinarith
+
+private lemma thm_flattening_regime_a1 :
+    ∀ (r₀ h_mask : ℕ) (_hh : 4 ≤ h_mask)
+       (L_sum s_vars m : ℕ → ℕ) {c_s : ℝ} (_hc_s : 0 < c_s),
+       (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀, (L_sum n : ℝ) ≤ (n : ℝ) ^ ε) →
+       (∀ n : ℕ, c_s * (n : ℝ) ≤ (s_vars n : ℝ) ∧ s_vars n ≤ m n) →
+       let dStar := 2 * r₀ + 1
+       let DStar := h_mask * dStar
+       let t := DStar / 2 - 1
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+           flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t < (s_vars n).choose t ∧
+           (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+           ∀ s : Fin n → F2,
+             1 - (2 : ℝ) ^ (-(1 : ℝ) * (n : ℝ)) ≤
+               ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                 (ERM dStar (m n) h_mask (L_sum n))).prob
+                 (fun UE =>
+                   let Y : RM DStar (m n) :=
+                     ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                      BoolPoly.isDegLe_add
+                        (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                          BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                        UE.2.2⟩
+                   flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s) := by
+    intro r₀ h_mask hh L_sum s_vars m c_s hc_s hL_o hs_m_all
+    let dStar := 2 * r₀ + 1
+    let DStar := h_mask * dStar
+    let t := DStar / 2 - 1
+    have ht_ge_rh : r₀ * h_mask + 1 ≤ t := by
+      dsimp [t, DStar, dStar]
+      have : h_mask * (2 * r₀ + 1) = 2 * (r₀ * h_mask) + h_mask := by ring
+      omega
+    have ht1 : 1 ≤ t := by omega
+    have ht2 : t + 2 ≤ DStar - t := by dsimp [t]; omega
+    have ht_D : t ≤ DStar := by omega
+    obtain ⟨n_L, hn_L⟩ := hL_o (1 / 2 : ℝ) (by norm_num)
+    obtain ⟨C_R, hC_R_def, hC_R_nn⟩ :
+        ∃ C_R : ℝ, C_R = (((dStar + 1) ^ h_mask : ℕ) : ℝ) * ((2 ^ t * t.factorial : ℕ) : ℝ) ∧ 0 ≤ C_R :=
+      ⟨_, rfl, by positivity⟩
+    obtain ⟨N₁, hN₁_ge⟩ : ∃ N₁ : ℕ, (((2 * C_R + 4) / c_s) ^ 2) ≤ (N₁ : ℝ) :=
+      ⟨Nat.ceil _, Nat.le_ceil _⟩
+    obtain ⟨N₂, hN₂_ge⟩ : ∃ N₂ : ℕ, ((4 * (t : ℝ) ^ 2 + ((DStar : ℝ) + (t : ℝ) + 4)) / c_s) ≤ (N₂ : ℝ) :=
+      ⟨Nat.ceil _, Nat.le_ceil _⟩
+    obtain ⟨N₃, hN₃_ge⟩ : ∃ N₃ : ℕ, ((64 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 + 2 / c_s + 2)) / (c_s ^ 2)) ≤ (N₃ : ℝ) :=
+      ⟨Nat.ceil _, Nat.le_ceil _⟩
+    refine ⟨max (max 4 n_L) (max N₁ (max N₂ N₃)), fun n hn => ?_⟩
+    have hn4 : 4 ≤ n := (le_max_left 4 n_L).trans ((le_max_left _ _).trans hn)
+    have hL_half : (L_sum n : ℝ) ≤ (n : ℝ) ^ (1 / 2 : ℝ) :=
+      hn_L n ((le_max_right 4 n_L).trans ((le_max_left _ _).trans hn))
+    have hN₁ : N₁ ≤ n := (le_max_left N₁ _).trans ((le_max_right _ _).trans hn)
+    have hN₂ : N₂ ≤ n := (le_max_left N₂ N₃).trans ((le_max_right N₁ _).trans ((le_max_right _ _).trans hn))
+    have hN₃ : N₃ ≤ n := (le_max_right N₂ N₃).trans ((le_max_right N₁ _).trans ((le_max_right _ _).trans hn))
+    obtain ⟨hs_lb, hs_m⟩ := hs_m_all n
+    refine ⟨hs_m, ht_D, ?_⟩
+    have hs_ge_N₂ : 4 * (t : ℝ) ^ 2 + ((DStar : ℝ) + (t : ℝ) + 4) ≤ (s_vars n : ℝ) := by
+      have h1 : (4 * (t : ℝ) ^ 2 + ((DStar : ℝ) + (t : ℝ) + 4)) / c_s ≤ (n : ℝ) :=
+        hN₂_ge.trans (Nat.cast_le.mpr hN₂)
+      have h2 := mul_le_mul_of_nonneg_left h1 hc_s.le
+      rw [mul_div_cancel₀ _ hc_s.ne'] at h2
+      exact h2.trans hs_lb
+    have hs_big : DStar + t + 2 ≤ s_vars n := by
+      have : ((DStar + t + 2 : ℕ) : ℝ) ≤ (s_vars n : ℝ) := by
+        push_cast; linarith [hs_ge_N₂, sq_nonneg (t : ℝ)]
+      exact_mod_cast this
+    have h2r_le_s : 2 * r₀ ≤ s_vars n := by
+      have : 2 * r₀ ≤ DStar := by
+        dsimp [DStar, dStar]
+        calc 2 * r₀ ≤ 1 * (2 * r₀ + 1) := by omega
+          _ ≤ h_mask * (2 * r₀ + 1) := Nat.mul_le_mul_right _ (by omega)
+      omega
+    have hR_lt : flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t < (s_vars n).choose t := by
+      have hodd := (thm_flattening n).2.2 (h_mask := h_mask) (L_sum := L_sum n) (t := t) h2r_le_s
+      have hcr : ((s_vars n).choose r₀) ^ h_mask ≤ (s_vars n) ^ (t - 1) := by
+        calc
+          ((s_vars n).choose r₀) ^ h_mask ≤ ((s_vars n) ^ r₀) ^ h_mask :=
+            Nat.pow_le_pow_left (choose_le_pow r₀ (s_vars n)) h_mask
+          _ = (s_vars n) ^ (r₀ * h_mask) := (pow_mul _ _ _).symm
+          _ ≤ (s_vars n) ^ (t - 1) := Nat.pow_le_pow_right (by omega) (by omega)
+      have hR_ub_nat : flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t ≤
+          L_sum n * ((dStar + 1) ^ h_mask) * (s_vars n) ^ (t - 1) :=
+        hodd.trans (Nat.mul_le_mul_left _ hcr)
+      have hchoose_lb_nat := sub_pow_le_choose_mul_fact t (s_vars n) (by omega)
+      have hsub_half : (s_vars n : ℝ) / 2 ≤ ((s_vars n - t : ℕ) : ℝ) := by
+        rw [Nat.cast_sub (by omega)]
+        have : (1 : ℝ) ≤ (t : ℝ) := by exact_mod_cast ht1
+        nlinarith [hs_ge_N₂]
+      have hchoose_lb_r : (s_vars n : ℝ) ^ t ≤
+          ((2 ^ t * t.factorial : ℕ) : ℝ) * ((s_vars n).choose t : ℝ) := by
+        have h1 : ((s_vars n : ℝ) / 2) ^ t ≤ ((s_vars n - t : ℕ) : ℝ) ^ t :=
+          pow_le_pow_left₀ (by positivity) hsub_half t
+        rw [div_pow, div_le_iff₀ (by positivity : (0 : ℝ) < (2 : ℝ) ^ t)] at h1
+        have h2 : (((s_vars n - t) ^ t : ℕ) : ℝ) ≤ (((s_vars n).choose t * t.factorial : ℕ) : ℝ) :=
+          by exact_mod_cast hchoose_lb_nat
+        push_cast at h2 ⊢
+        exact (h1.trans (mul_le_mul_of_nonneg_right h2 (by positivity))).trans_eq (by ring)
+      have hsqrt_n : (2 * C_R + 4) / c_s ≤ (n : ℝ) ^ (1 / 2 : ℝ) := by
+        have h1 : (((2 * C_R + 4) / c_s) ^ 2) ≤ (n : ℝ) :=
+          hN₁_ge.trans (Nat.cast_le.mpr hN₁)
+        have hnr : ((n : ℝ) ^ (1 / 2 : ℝ)) ^ 2 = (n : ℝ) := by
+          rw [← Real.rpow_natCast, ← Real.rpow_mul (by positivity)]
+          norm_num
+        rw [← hnr] at h1
+        have hpos_lhs : 0 ≤ (2 * C_R + 4) / c_s := by positivity
+        nlinarith [h1, hpos_lhs, Real.rpow_nonneg (Nat.cast_nonneg (α := ℝ) n) (1 / 2 : ℝ)]
+      have hs_gt : (2 * C_R + 4) * (n : ℝ) ^ (1 / 2 : ℝ) ≤ (s_vars n : ℝ) := by
+        have hmul := mul_le_mul_of_nonneg_right hsqrt_n
+          (by positivity : (0 : ℝ) ≤ c_s * (n : ℝ) ^ (1 / 2 : ℝ))
+        have hsimpl : ((2 * C_R + 4) / c_s) * (c_s * (n : ℝ) ^ (1 / 2 : ℝ)) =
+            (2 * C_R + 4) * (n : ℝ) ^ (1 / 2 : ℝ) := by field_simp [hc_s.ne']
+        have hnn : (n : ℝ) ^ (1 / 2 : ℝ) * (n : ℝ) ^ (1 / 2 : ℝ) = (n : ℝ) := by
+          rw [← Real.rpow_add (by positivity)]; norm_num
+        have hrhs : (n : ℝ) ^ (1 / 2 : ℝ) * (c_s * (n : ℝ) ^ (1 / 2 : ℝ)) = c_s * (n : ℝ) := by
+          calc
+            (n : ℝ) ^ (1 / 2 : ℝ) * (c_s * (n : ℝ) ^ (1 / 2 : ℝ))
+              = c_s * ((n : ℝ) ^ (1 / 2 : ℝ) * (n : ℝ) ^ (1 / 2 : ℝ)) := by ring
+            _ = c_s * (n : ℝ) := by rw [hnn]
+        linarith [hmul, hsimpl, hrhs, hs_lb]
+      have hR_r : (flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t : ℝ) + 1 ≤
+          ((s_vars n).choose t : ℝ) := by
+        have hR_ub_r : (flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t : ℝ) ≤
+            (L_sum n : ℝ) * (((dStar + 1) ^ h_mask : ℕ) : ℝ) * (s_vars n : ℝ) ^ (t - 1) :=
+          by exact_mod_cast hR_ub_nat
+        have hst : (s_vars n : ℝ) ^ t = (s_vars n : ℝ) * (s_vars n : ℝ) ^ (t - 1) := by
+          conv_lhs => rw [← Nat.sub_add_cancel ht1, pow_succ']
+        have hs_pow_ge1 : (1 : ℝ) ≤ (s_vars n : ℝ) ^ (t - 1) :=
+          one_le_pow₀ (by
+            have : (1 : ℝ) ≤ ((DStar + t + 2 : ℕ) : ℝ) := by exact_mod_cast (show 1 ≤ DStar + t + 2 by omega)
+            exact this.trans (by exact_mod_cast hs_big))
+        have hden_pos : (0 : ℝ) < ((2 ^ t * t.factorial : ℕ) : ℝ) := by
+          have : 0 < 2 ^ t * t.factorial := Nat.mul_pos (Nat.pow_pos (by decide)) (Nat.factorial_pos t)
+          exact_mod_cast this
+        have hmul_den : (((flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t : ℝ) + 1)) *
+            ((2 ^ t * t.factorial : ℕ) : ℝ) ≤ (s_vars n : ℝ) ^ t := by
+          have hden_le_CR : ((2 ^ t * t.factorial : ℕ) : ℝ) ≤ C_R := by
+            rw [hC_R_def]
+            have : (1 : ℝ) ≤ (((dStar + 1) ^ h_mask : ℕ) : ℝ) :=
+              by exact_mod_cast (Nat.one_le_pow h_mask (dStar + 1) (by omega))
+            exact le_mul_of_one_le_left hden_pos.le this
+          have h1 : (flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t : ℝ) *
+              ((2 ^ t * t.factorial : ℕ) : ℝ) ≤
+              (n : ℝ) ^ (1 / 2 : ℝ) * C_R * (s_vars n : ℝ) ^ (t - 1) := by
+            rw [hC_R_def]
+            calc
+              (flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t : ℝ) *
+                  ((2 ^ t * t.factorial : ℕ) : ℝ)
+                ≤ ((L_sum n : ℝ) * (((dStar + 1) ^ h_mask : ℕ) : ℝ) * (s_vars n : ℝ) ^ (t - 1)) *
+                    ((2 ^ t * t.factorial : ℕ) : ℝ) :=
+                  mul_le_mul_of_nonneg_right hR_ub_r hden_pos.le
+              _ ≤ ((n : ℝ) ^ (1 / 2 : ℝ) * (((dStar + 1) ^ h_mask : ℕ) : ℝ) *
+                    (s_vars n : ℝ) ^ (t - 1)) * ((2 ^ t * t.factorial : ℕ) : ℝ) := by
+                  refine mul_le_mul_of_nonneg_right ?_ hden_pos.le
+                  exact mul_le_mul_of_nonneg_right
+                    (mul_le_mul_of_nonneg_right hL_half (by positivity)) (by positivity)
+              _ = (n : ℝ) ^ (1 / 2 : ℝ) *
+                  ((((dStar + 1) ^ h_mask : ℕ) : ℝ) * ((2 ^ t * t.factorial : ℕ) : ℝ)) *
+                  (s_vars n : ℝ) ^ (t - 1) := by ring
+          have hn12_ge1 : (1 : ℝ) ≤ (n : ℝ) ^ (1 / 2 : ℝ) :=
+            Real.one_le_rpow (by exact_mod_cast (show 1 ≤ n by omega)) (by norm_num)
+          rw [hst]
+          have hCR_le : C_R ≤ (n : ℝ) ^ (1 / 2 : ℝ) * (C_R + 4) * (s_vars n : ℝ) ^ (t - 1) := by
+            calc
+              C_R = 1 * C_R * 1 := by ring
+              _ ≤ (n : ℝ) ^ (1 / 2 : ℝ) * (C_R + 4) * (s_vars n : ℝ) ^ (t - 1) :=
+                mul_le_mul (mul_le_mul hn12_ge1 (by linarith) hC_R_nn (by positivity))
+                  hs_pow_ge1 (by norm_num) (by positivity)
+          calc
+            ((flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t : ℝ) + 1) *
+                ((2 ^ t * t.factorial : ℕ) : ℝ)
+              ≤ (n : ℝ) ^ (1 / 2 : ℝ) * C_R * (s_vars n : ℝ) ^ (t - 1) + C_R := by linarith
+            _ ≤ (n : ℝ) ^ (1 / 2 : ℝ) * C_R * (s_vars n : ℝ) ^ (t - 1) +
+                (n : ℝ) ^ (1 / 2 : ℝ) * (C_R + 4) * (s_vars n : ℝ) ^ (t - 1) := by linarith
+            _ = ((2 * C_R + 4) * (n : ℝ) ^ (1 / 2 : ℝ)) * (s_vars n : ℝ) ^ (t - 1) := by ring
+            _ ≤ (s_vars n : ℝ) * (s_vars n : ℝ) ^ (t - 1) :=
+                mul_le_mul_of_nonneg_right hs_gt (by positivity)
+        have hcomb := hmul_den.trans hchoose_lb_r
+        have hrew : ((2 ^ t * t.factorial : ℕ) : ℝ) * ((s_vars n).choose t : ℝ) =
+            ((s_vars n).choose t : ℝ) * ((2 ^ t * t.factorial : ℕ) : ℝ) := mul_comm _ _
+        rw [hrew] at hcomb
+        exact le_of_mul_le_mul_right hcomb hden_pos
+      exact_mod_cast hR_r
+    have hquad : 4 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 * (n : ℝ) + 2 / c_s + 2) ≤
+        ((s_vars n - 2 * t - 1 : ℕ) : ℝ) ^ 2 := by
+      have hs_sub : (s_vars n : ℝ) / 2 ≤ ((s_vars n - 2 * t - 1 : ℕ) : ℝ) := by
+        rw [Nat.cast_sub (m := 1) (by omega), Nat.cast_sub (m := 2 * t) (by omega)]
+        push_cast
+        have ht_ge1 : (1 : ℝ) ≤ (t : ℝ) := by exact_mod_cast ht1
+        have ht_le_t2 : (t : ℝ) ≤ (t : ℝ) ^ 2 := by
+          have := mul_le_mul_of_nonneg_right ht_ge1 (Nat.cast_nonneg t)
+          linarith only [this, show (t : ℝ) * (t : ℝ) = (t : ℝ) ^ 2 by ring]
+        have hD_nn : (0 : ℝ) ≤ (DStar : ℝ) := Nat.cast_nonneg DStar
+        linarith only [hs_ge_N₂, ht_le_t2, hD_nn]
+      have hsq_ge : (c_s * (n : ℝ) / 2) ^ 2 ≤ ((s_vars n - 2 * t - 1 : ℕ) : ℝ) ^ 2 :=
+        pow_le_pow_left₀ (by positivity) (by linarith only [hs_lb, hs_sub]) 2
+      refine le_trans ?_ hsq_ge
+      have hN₃_r : (64 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 + 2 / c_s + 2)) / (c_s ^ 2) ≤ (n : ℝ) :=
+        hN₃_ge.trans (Nat.cast_le.mpr hN₃)
+      have hmul := mul_le_mul_of_nonneg_left hN₃_r (by positivity : (0 : ℝ) ≤ (c_s ^ 2 / 4) * (n : ℝ))
+      have hsimpl : (c_s ^ 2 / 4) * (n : ℝ) *
+          ((64 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 + 2 / c_s + 2)) / (c_s ^ 2)) =
+          16 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 + 2 / c_s + 2) * (n : ℝ) := by
+        field_simp [hc_s.ne']; ring
+      rw [hsimpl] at hmul
+      have hn1 : (1 : ℝ) ≤ (n : ℝ) := by exact_mod_cast (show 1 ≤ n by omega)
+      have hlin : 2 * (n : ℝ) + 2 / c_s + 2 ≤ (2 + 2 / c_s + 2) * (n : ℝ) := by
+        have h1 := mul_le_mul_of_nonneg_left hn1 (show 0 ≤ 2 / c_s + 2 by positivity)
+        linarith only [h1]
+      have h4 : 4 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 * (n : ℝ) + 2 / c_s + 2) ≤
+          16 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 + 2 / c_s + 2) * (n : ℝ) := by
+        calc
+          4 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 * (n : ℝ) + 2 / c_s + 2)
+            ≤ (16 * ((t + 2 : ℕ) : ℝ) ^ 2) * ((2 + 2 / c_s + 2) * (n : ℝ)) :=
+              mul_le_mul (mul_le_mul_of_nonneg_right (by norm_num) (by positivity)) hlin
+                (by positivity) (by positivity)
+          _ = 16 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 + 2 / c_s + 2) * (n : ℝ) := by ring
+      have hrhs : (c_s ^ 2 / 4) * (n : ℝ) * (n : ℝ) = (c_s * (n : ℝ) / 2) ^ 2 := by ring
+      exact h4.trans (hmul.trans_eq hrhs)
+    have h4t : 4 * (t : ℝ) ^ 2 ≤ (s_vars n : ℝ) := by
+      have hD_nn : 0 ≤ (DStar : ℝ) + (t : ℝ) + 4 := by positivity
+      linarith only [hs_ge_N₂, hD_nn]
+    have hgap := gap_of_deg_diff_two hc_s ht1 ht2 hs_big hs_lb hR_lt h4t hquad
+    exact flattening_recovery_of_gap hs_m ht_D hR_lt hgap
+
+private lemma regime_a2_quad
+    {n s_val t : ℕ} {w w₃ C_D c_s : ℝ}
+    (hc_s : 0 < c_s) (_hC_D : 0 < C_D)
+    (hn16 : 16 ≤ n) (hw_ge16 : 16 ≤ w)
+    (hw_eq : (2 : ℝ) ^ w = (n : ℝ))
+    (hw_w3 : w₃ ≤ w / 2)
+    (hw₃ : ∀ x ≥ w₃, ((64 * (C_D + 2) ^ 2 * (2 + 2 / c_s + 2)) / (c_s ^ 2)) * x ^ 2 ≤ (2 : ℝ) ^ x)
+    (h2w2_ge16 : (16 : ℝ) ≤ (2 : ℝ) ^ (w / 2))
+    (hs_lb : c_s * (n : ℝ) ≤ (s_val : ℝ))
+    (hs_big2 : 2 * t + 1 ≤ s_val)
+    (ht_le_CDw : (t : ℝ) ≤ C_D * w)
+    (hs_ge_poly : 4 * (C_D * w) ^ 2 + 4 * C_D * w + 16 ≤ (s_val : ℝ)) :
+    4 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 * (n : ℝ) + 2 / c_s + 2) ≤
+      ((s_val - 2 * t - 1 : ℕ) : ℝ) ^ 2 := by
+  have hCDw_nn : 0 ≤ C_D * w := by linarith only [Nat.cast_nonneg (α := ℝ) t, ht_le_CDw]
+  have hCDw_sq_nn : 0 ≤ (C_D * w) ^ 2 := sq_nonneg (C_D * w)
+  have hs_sub : (s_val : ℝ) / 2 ≤ ((s_val - 2 * t - 1 : ℕ) : ℝ) := by
+    rw [Nat.cast_sub (m := 1) (by omega), Nat.cast_sub (m := 2 * t) (by omega)]
+    push_cast
+    linarith only [hs_ge_poly, ht_le_CDw, hCDw_nn, hCDw_sq_nn]
+  have hsq_ge : (c_s * (n : ℝ) / 2) ^ 2 ≤ ((s_val - 2 * t - 1 : ℕ) : ℝ) ^ 2 :=
+    pow_le_pow_left₀ (by positivity) (by linarith only [hs_lb, hs_sub]) 2
+  refine le_trans ?_ hsq_ge
+  have h1 := hw₃ (w / 2) hw_w3
+  have h2 : (n : ℝ) = (2 : ℝ) ^ (w / 2) * (2 : ℝ) ^ (w / 2) := by
+    rw [← Real.rpow_add (by norm_num), show w / 2 + w / 2 = w by ring, hw_eq]
+  have hmul := mul_le_mul_of_nonneg_right h1
+    (by positivity : (0 : ℝ) ≤ (c_s ^ 2 / 4) * (2 : ℝ) ^ (w / 2) * (n : ℝ))
+  have hsimpl : (((64 * (C_D + 2) ^ 2 * (2 + 2 / c_s + 2)) / (c_s ^ 2)) * (w / 2) ^ 2) *
+      ((c_s ^ 2 / 4) * (2 : ℝ) ^ (w / 2) * (n : ℝ)) =
+      4 * ((C_D + 2) * w) ^ 2 * (2 + 2 / c_s + 2) * (2 : ℝ) ^ (w / 2) * (n : ℝ) := by
+    field_simp [hc_s.ne']; ring
+  have hrhs : (2 : ℝ) ^ (w / 2) * ((c_s ^ 2 / 4) * (2 : ℝ) ^ (w / 2) * (n : ℝ)) =
+      (c_s * (n : ℝ) / 2) ^ 2 := by
+    calc
+      (2 : ℝ) ^ (w / 2) * ((c_s ^ 2 / 4) * (2 : ℝ) ^ (w / 2) * (n : ℝ))
+        = (c_s ^ 2 / 4) * ((2 : ℝ) ^ (w / 2) * (2 : ℝ) ^ (w / 2)) * (n : ℝ) := by ring
+      _ = (c_s * (n : ℝ) / 2) ^ 2 := by rw [← h2]; ring
+  rw [hsimpl, hrhs] at hmul
+  have ht2_le : ((t + 2 : ℕ) : ℝ) ≤ (C_D + 2) * w := by
+    push_cast; linarith only [ht_le_CDw, hw_ge16]
+  have ht2_sq : ((t + 2 : ℕ) : ℝ) ^ 2 ≤ ((C_D + 2) * w) ^ 2 :=
+    pow_le_pow_left₀ (by positivity) ht2_le 2
+  have hn1 : (1 : ℝ) ≤ (n : ℝ) := by exact_mod_cast (show 1 ≤ n by omega)
+  have hlin : 2 * (n : ℝ) + 2 / c_s + 2 ≤ (2 + 2 / c_s + 2) * (n : ℝ) := by
+    have h1' := mul_le_mul_of_nonneg_left hn1 (show 0 ≤ 2 / c_s + 2 by positivity)
+    linarith only [h1']
+  have h2w_ge1 : (1 : ℝ) ≤ (2 : ℝ) ^ (w / 2) := by linarith only [h2w2_ge16]
+  calc
+    4 * ((t + 2 : ℕ) : ℝ) ^ 2 * (2 * (n : ℝ) + 2 / c_s + 2)
+      ≤ 4 * ((C_D + 2) * w) ^ 2 * ((2 + 2 / c_s + 2) * (n : ℝ)) :=
+        mul_le_mul (mul_le_mul_of_nonneg_left ht2_sq (by norm_num)) hlin
+          (by positivity) (by positivity)
+    _ = (4 * ((C_D + 2) * w) ^ 2 * (2 + 2 / c_s + 2) * (n : ℝ)) := by ring
+    _ ≤ (4 * ((C_D + 2) * w) ^ 2 * (2 + 2 / c_s + 2) * (n : ℝ)) * (2 : ℝ) ^ (w / 2) :=
+        le_mul_of_one_le_right (by positivity) h2w_ge1
+    _ = 4 * ((C_D + 2) * w) ^ 2 * (2 + 2 / c_s + 2) * (2 : ℝ) ^ (w / 2) * (n : ℝ) := by ring
+    _ ≤ (c_s * (n : ℝ) / 2) ^ 2 := hmul
+
+private lemma thm_flattening_regime_a2 :
+    ∀ (r₀ h_mask L_sum s_vars m : ℕ → ℕ)
+       {c_h1 c_h2 C_D C_L c_s : ℝ}
+       (_hc_h1 : 0 < c_h1) (_hc_h12 : c_h1 ≤ c_h2) (_hC_D : 0 < C_D)
+       (_hC_L : 0 ≤ C_L) (_hc_s : 0 < c_s),
+       (∃ n_init : ℕ, ∀ n ≥ n_init,
+         c_h1 * Real.logb 2 (Real.logb 2 (n : ℝ)) ≤ (h_mask n : ℝ) ∧
+         (h_mask n : ℝ) ≤ c_h2 * Real.logb 2 (Real.logb 2 (n : ℝ)) ∧
+         ((h_mask n * (2 * r₀ n + 1) : ℕ) : ℝ) ≤ C_D * Real.logb 2 (n : ℝ) ∧
+         (L_sum n : ℝ) ≤ (Real.logb 2 (n : ℝ)) ^ C_L ∧
+         c_s * (n : ℝ) ≤ (s_vars n : ℝ) ∧ s_vars n ≤ m n) →
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         let dStar := 2 * r₀ n + 1
+         let DStar := h_mask n * dStar
+         let t := DStar / 2 - 1
+         ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+           flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t < (s_vars n).choose t ∧
+           (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+           ∀ s : Fin n → F2,
+             1 - (2 : ℝ) ^ (-(1 : ℝ) * (n : ℝ)) ≤
+               ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                 (ERM dStar (m n) (h_mask n) (L_sum n))).prob
+                 (fun UE =>
+                   let Y : RM DStar (m n) :=
+                     ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                      BoolPoly.isDegLe_add
+                        (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                          BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                        UE.2.2⟩
+                   flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s) := by
+    intro r₀ h_mask L_sum s_vars m c_h1 c_h2 C_D C_L c_s hc_h1 _hc_h12 hC_D hC_L hc_s
+      ⟨n_init, hreg⟩
+    have hc_h2 : 0 < c_h2 := lt_of_lt_of_le hc_h1 _hc_h12
+    -- Thresholds in `u = log₂(log₂ n)` and `w = log₂ n = 2^u`:
+    obtain ⟨u₁, _, hu₁⟩ := linear_le_two_rpow (c_h2 * ((16 * C_D) / c_h1))
+    obtain ⟨u₂, _, hu₂⟩ := quad_le_two_rpow ((16 / c_h1) * (2 + C_L + 2 * c_h2))
+    obtain ⟨w₁, _, hw₁⟩ := quad_le_two_rpow ((4 * (C_D ^ 2 + 4 * C_D + 8)) / c_s)
+    obtain ⟨w₃, _, hw₃⟩ := quad_le_two_rpow
+      ((64 * (C_D + 2) ^ 2 * (2 + 2 / c_s + 2)) / (c_s ^ 2))
+    obtain ⟨u_min, hu_min4, hu_min_u1, hu_min_u2, hu_min_8⟩ :
+        ∃ u_min : ℝ, 4 ≤ u_min ∧ (16 * C_D / c_h1) * u₁ ≤ u_min ∧
+          u₂ ≤ u_min ∧ 8 / c_h1 + 2 ≤ u_min :=
+      ⟨max (max 4 ((16 * C_D / c_h1) * u₁)) (max u₂ (8 / c_h1 + 2)),
+       (le_max_left 4 _).trans (le_max_left _ _),
+       (le_max_right 4 _).trans (le_max_left _ _),
+       (le_max_left _ _).trans (le_max_right _ _),
+       (le_max_right _ _).trans (le_max_right _ _)⟩
+    obtain ⟨w_min, hw_min_u, hw_min_w1, hw_min_CD, hw_min_w3⟩ :
+        ∃ w_min : ℝ, (2 : ℝ) ^ u_min ≤ w_min ∧ 2 * w₁ ≤ w_min ∧
+          C_D + 2 ≤ w_min ∧ 2 * w₃ ≤ w_min :=
+      ⟨max ((2 : ℝ) ^ u_min) (max (2 * w₁) (max (C_D + 2) (2 * w₃))),
+       le_max_left _ _,
+       (le_max_left _ _).trans (le_max_right _ _),
+       (le_max_left _ _).trans ((le_max_right _ _).trans (le_max_right _ _)),
+       (le_max_right _ _).trans ((le_max_right _ _).trans (le_max_right _ _))⟩
+    obtain ⟨n₀, hn₀_16, hn₀_init, hn₀_w⟩ :
+        ∃ n₀ : ℕ, 16 ≤ n₀ ∧ n_init ≤ n₀ ∧ (2 : ℝ) ^ w_min ≤ (n₀ : ℝ) :=
+      ⟨max (max 16 n_init) (Nat.ceil ((2 : ℝ) ^ w_min)),
+       (le_max_left 16 n_init).trans (le_max_left _ _),
+       (le_max_right 16 n_init).trans (le_max_left _ _),
+       (Nat.le_ceil _).trans (Nat.cast_le.mpr (le_max_right _ _))⟩
+    refine ⟨n₀, fun n hn => ?_⟩
+    have hn16 : 16 ≤ n := hn₀_16.trans hn
+    have hn_init : n_init ≤ n := hn₀_init.trans hn
+    have hn_wmin : (2 : ℝ) ^ w_min ≤ (n : ℝ) := hn₀_w.trans (Nat.cast_le.mpr hn)
+    obtain ⟨hh_lb0, hh_ub0, hD_ub0, hL_ub0, hs_lb, hs_m⟩ := hreg n hn_init
+    obtain ⟨w, hw_def⟩ : ∃ w : ℝ, Real.logb 2 (n : ℝ) = w := ⟨_, rfl⟩
+    obtain ⟨u, hu_def⟩ : ∃ u : ℝ, Real.logb 2 w = u := ⟨_, rfl⟩
+    have hw_ge_wmin : w_min ≤ w := by
+      rw [← hw_def]
+      calc
+        w_min = Real.logb 2 ((2 : ℝ) ^ w_min) := (Real.logb_rpow (by norm_num) (by norm_num)).symm
+        _ ≤ Real.logb 2 (n : ℝ) := Real.logb_le_logb_of_le (by norm_num) (by positivity) hn_wmin
+    have hw_ge_2umin : (2 : ℝ) ^ u_min ≤ w := hw_min_u.trans hw_ge_wmin
+    have hw_pos : 0 < w := lt_of_lt_of_le (by positivity) hw_ge_2umin
+    have hu_ge_umin : u_min ≤ u := by
+      rw [← hu_def]
+      calc
+        u_min = Real.logb 2 ((2 : ℝ) ^ u_min) := (Real.logb_rpow (by norm_num) (by norm_num)).symm
+        _ ≤ Real.logb 2 w := Real.logb_le_logb_of_le (by norm_num) (by positivity) hw_ge_2umin
+    have hu_ge4 : 4 ≤ u := hu_min4.trans hu_ge_umin
+    have hw_eq : (2 : ℝ) ^ w = (n : ℝ) := by
+      rw [← hw_def]
+      exact Real.rpow_logb (by norm_num) (by norm_num) (by positivity)
+    have hu_eq : (2 : ℝ) ^ u = w := by
+      rw [← hu_def]
+      exact Real.rpow_logb (by norm_num) (by norm_num) hw_pos
+    have hw_ge16 : 16 ≤ w := by
+      rw [← hu_eq]
+      calc (16 : ℝ) = (2 : ℝ) ^ (4 : ℝ) := by norm_num
+        _ ≤ (2 : ℝ) ^ u := Real.rpow_le_rpow_of_exponent_le (by norm_num) hu_ge4
+    have hh_lb : c_h1 * u ≤ (h_mask n : ℝ) := by rwa [← hu_def, ← hw_def]
+    have hh_ub : (h_mask n : ℝ) ≤ c_h2 * u := by rwa [← hu_def, ← hw_def]
+    have hD_ub : ((h_mask n * (2 * r₀ n + 1) : ℕ) : ℝ) ≤ C_D * w := by rwa [← hw_def]
+    have hL_ub : (L_sum n : ℝ) ≤ w ^ C_L := by rwa [← hw_def]
+    clear hh_lb0 hh_ub0 hD_ub0 hL_ub0 hw_def hu_def hn_wmin hreg
+    have hu_pos : 0 < u := by linarith only [hu_ge4]
+    have hh_ge8 : 8 ≤ h_mask n := by
+      have hu82 : 8 / c_h1 + 2 ≤ u := hu_min_8.trans hu_ge_umin
+      have hmul := mul_le_mul_of_nonneg_left hu82 hc_h1.le
+      have h1 : 8 ≤ c_h1 * u := by
+        have hcanc : c_h1 * (8 / c_h1) = 8 := mul_div_cancel₀ 8 hc_h1.ne'
+        linarith [hmul, hcanc, hc_h1]
+      have h2 : (8 : ℝ) ≤ (h_mask n : ℝ) := h1.trans hh_lb
+      exact_mod_cast h2
+    let dStar := 2 * r₀ n + 1
+    let DStar := h_mask n * dStar
+    let t := DStar / 2 - 1
+    let δ := h_mask n / 2 - 1
+    have ht_eq_rh_delta : r₀ n * h_mask n + δ = t := by
+      dsimp [t, δ, DStar, dStar]
+      have : h_mask n * (2 * r₀ n + 1) = 2 * (r₀ n * h_mask n) + h_mask n := by ring
+      omega
+    have hδ_ge1 : 1 ≤ δ := by dsimp [δ]; omega
+    have hδ_lb : (c_h1 / 4) * u ≤ (δ : ℝ) := by
+      have hu_8 : 8 / c_h1 ≤ u := by linarith [hu_min_8, hu_ge_umin]
+      have hcu_ge8 : 8 ≤ c_h1 * u := by
+        have := mul_le_mul_of_nonneg_left hu_8 hc_h1.le
+        rw [mul_div_cancel₀ 8 hc_h1.ne'] at this
+        exact this
+      have hδ_nat : h_mask n ≤ 2 * δ + 3 := by dsimp [δ]; omega
+      have hδ_r : (h_mask n : ℝ) ≤ 2 * (δ : ℝ) + 3 := by exact_mod_cast hδ_nat
+      linarith [hh_lb, hcu_ge8, hδ_r]
+    have ht1 : 1 ≤ t := by omega
+    have ht2 : t + 2 ≤ DStar - t := by dsimp [t]; omega
+    have ht_D : t ≤ DStar := by omega
+    refine ⟨hs_m, ht_D, ?_⟩
+    have hw_w1 : w₁ ≤ w / 2 := by
+      have : 2 * w₁ ≤ w := hw_min_w1.trans hw_ge_wmin
+      linarith
+    have hs_ge_main : (C_D ^ 2 + 4 * C_D + 8) * w ^ 2 * (2 : ℝ) ^ (w / 2) ≤ (s_vars n : ℝ) := by
+      have h1 := hw₁ (w / 2) hw_w1
+      have h2 : (n : ℝ) = (2 : ℝ) ^ (w / 2) * (2 : ℝ) ^ (w / 2) := by
+        rw [← Real.rpow_add (by norm_num), show w / 2 + w / 2 = w by ring, hw_eq]
+      have hmul := mul_le_mul_of_nonneg_right h1 (by positivity : (0 : ℝ) ≤ c_s * (2 : ℝ) ^ (w / 2))
+      have hsimpl : ((4 * (C_D ^ 2 + 4 * C_D + 8)) / c_s * (w / 2) ^ 2) * (c_s * (2 : ℝ) ^ (w / 2)) =
+          (C_D ^ 2 + 4 * C_D + 8) * w ^ 2 * (2 : ℝ) ^ (w / 2) := by field_simp [hc_s.ne']; ring
+      calc
+        (C_D ^ 2 + 4 * C_D + 8) * w ^ 2 * (2 : ℝ) ^ (w / 2)
+          ≤ (2 : ℝ) ^ (w / 2) * (c_s * (2 : ℝ) ^ (w / 2)) := by rwa [hsimpl] at hmul
+        _ = c_s * (n : ℝ) := by rw [h2]; ring
+        _ ≤ (s_vars n : ℝ) := hs_lb
+    have h2w2_ge16 : (16 : ℝ) ≤ (2 : ℝ) ^ (w / 2) := by
+      calc (16 : ℝ) = (2 : ℝ) ^ (4 : ℝ) := by norm_num
+        _ ≤ (2 : ℝ) ^ (w / 2) := Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
+    have hD_le_CDw : (DStar : ℝ) ≤ C_D * w := hD_ub
+    have ht_le_CDw : (t : ℝ) ≤ C_D * w :=
+      (by exact_mod_cast ht_D : (t : ℝ) ≤ (DStar : ℝ)).trans hD_le_CDw
+    have hCDw_nn : 0 ≤ C_D * w := by positivity
+    have hCDw_sq_nn : 0 ≤ (C_D * w) ^ 2 := sq_nonneg (C_D * w)
+    have hs_ge_poly : 4 * (C_D * w) ^ 2 + 4 * C_D * w + 16 ≤ (s_vars n : ℝ) := by
+      have h1 : 4 * (C_D * w) ^ 2 + 4 * C_D * w + 16 ≤ (C_D ^ 2 + 4 * C_D + 8) * w ^ 2 * 16 := by
+        have hw_le_w2 : w ≤ w ^ 2 := by
+          have := mul_le_mul_of_nonneg_right (show (1 : ℝ) ≤ w by linarith [hw_ge16]) hw_pos.le
+          linarith [show w * w = w ^ 2 by ring]
+        have hCDw_le : 4 * C_D * w ≤ 4 * C_D * w ^ 2 := by
+          have := mul_le_mul_of_nonneg_left hw_le_w2 (show 0 ≤ 4 * C_D by positivity)
+          linarith
+        have h16_le : (16 : ℝ) ≤ 128 * w ^ 2 := by
+          have : (1 : ℝ) ≤ w ^ 2 := by
+            have := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 16) hw_ge16 2
+            linarith
+          linarith
+        linarith [hCDw_le, h16_le, show (C_D * w) ^ 2 = C_D ^ 2 * w ^ 2 by ring,
+          sq_nonneg (C_D * w), show 0 ≤ C_D * w ^ 2 by positivity]
+      exact h1.trans ((mul_le_mul_of_nonneg_left h2w2_ge16 (by positivity)).trans hs_ge_main)
+    have hs_big : DStar + t + 2 ≤ s_vars n := by
+      have : ((DStar + t + 2 : ℕ) : ℝ) ≤ (s_vars n : ℝ) := by
+        push_cast; linarith [hs_ge_poly, hD_le_CDw, ht_le_CDw, hCDw_nn, hCDw_sq_nn]
+      exact_mod_cast this
+    have h4t : 4 * (t : ℝ) ^ 2 ≤ (s_vars n : ℝ) := by
+      have ht_sq : (t : ℝ) ^ 2 ≤ (C_D * w) ^ 2 :=
+        pow_le_pow_left₀ (Nat.cast_nonneg _) ht_le_CDw 2
+      linarith [hs_ge_poly, ht_sq, hCDw_nn]
+    have h2r_le_s : 2 * r₀ n ≤ s_vars n := by
+      have : 2 * r₀ n ≤ DStar := by
+        dsimp [DStar, dStar]
+        calc 2 * r₀ n ≤ 1 * (2 * r₀ n + 1) := by omega
+          _ ≤ h_mask n * (2 * r₀ n + 1) := Nat.mul_le_mul_right _ (by omega)
+      omega
+    -- Step A: `flatteningRankBound < (s_vars n).choose t`:
+    have hR_lt : flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t <
+        (s_vars n).choose t := by
+      let rh := r₀ n * h_mask n
+      have hrh_le_D : (rh : ℝ) ≤ C_D * w := by
+        have : rh ≤ DStar := by omega
+        exact (by exact_mod_cast this : (rh : ℝ) ≤ (DStar : ℝ)).trans hD_le_CDw
+      have hodd := (thm_flattening n).2.2 (h_mask := h_mask n) (L_sum := L_sum n) (t := t) h2r_le_s
+      -- Combine `(choose s r₀)^h * (r₀!)^h ≤ s^(r₀*h)` with `(s - rh)^rh ≤ choose s rh * (rh)!`
+      -- and `(rh)! ≤ h^rh * (r₀!)^h`:
+      have hcr_fact : ((s_vars n).choose (r₀ n)) ^ (h_mask n) * ((r₀ n).factorial) ^ (h_mask n) ≤
+          (s_vars n) ^ rh := by
+        rw [← mul_pow, show (s_vars n) ^ rh = ((s_vars n) ^ (r₀ n)) ^ (h_mask n) from pow_mul _ _ _]
+        exact Nat.pow_le_pow_left (choose_mul_fact_le_pow (r₀ n) (s_vars n)) (h_mask n)
+      have hrh_choose : (s_vars n - rh) ^ rh ≤
+          (s_vars n).choose rh * (h_mask n) ^ rh * ((r₀ n).factorial) ^ (h_mask n) := by
+        calc
+          (s_vars n - rh) ^ rh ≤ (s_vars n).choose rh * rh.factorial :=
+            sub_pow_le_choose_mul_fact rh (s_vars n) (by omega)
+          _ ≤ (s_vars n).choose rh * ((h_mask n) ^ rh * ((r₀ n).factorial) ^ (h_mask n)) :=
+            Nat.mul_le_mul_left _ (fact_mul_le_pow_mul_fact_pow (r₀ n) (h_mask n))
+          _ = (s_vars n).choose rh * (h_mask n) ^ rh * ((r₀ n).factorial) ^ (h_mask n) := by ring
+      -- Cancel `((r₀ n).factorial) ^ (h_mask n) > 0`:
+      have hcr_vs_rh : (s_vars n - rh) ^ rh * ((s_vars n).choose (r₀ n)) ^ (h_mask n) ≤
+          (s_vars n) ^ rh * ((s_vars n).choose rh * (h_mask n) ^ rh) := by
+        have hmul := Nat.mul_le_mul hrh_choose hcr_fact
+        have hrew1 : ((s_vars n - rh) ^ rh *
+            (((s_vars n).choose (r₀ n)) ^ (h_mask n) * ((r₀ n).factorial) ^ (h_mask n))) =
+            ((s_vars n - rh) ^ rh * ((s_vars n).choose (r₀ n)) ^ (h_mask n)) *
+              ((r₀ n).factorial) ^ (h_mask n) := by ring
+        have hrew2 : ((s_vars n).choose rh * (h_mask n) ^ rh * ((r₀ n).factorial) ^ (h_mask n)) *
+            (s_vars n) ^ rh =
+            ((s_vars n) ^ rh * ((s_vars n).choose rh * (h_mask n) ^ rh)) *
+              ((r₀ n).factorial) ^ (h_mask n) := by ring
+        rw [hrew1, hrew2] at hmul
+        exact Nat.le_of_mul_le_mul_right hmul (Nat.pow_pos (Nat.factorial_pos (r₀ n)))
+      -- Also `(s_vars n - t) ^ δ * (s_vars n).choose rh ≤ t ^ δ * (s_vars n).choose t`:
+      have hstep_δ : (s_vars n - t) ^ δ * (s_vars n).choose rh ≤ t ^ δ * (s_vars n).choose t := by
+        have h := choose_step_pow (s_vars n) rh δ (by omega)
+        rwa [ht_eq_rh_delta] at h
+      -- Cast to `ℝ`: first show `(1 / 2 : ℝ) * (s_vars n : ℝ) ^ rh ≤ ((s_vars n - rh : ℕ) : ℝ) ^ rh`:
+      have hs_pos : (0 : ℝ) < (s_vars n : ℝ) := lt_of_lt_of_le (by positivity) hs_lb
+      have hrh_half : (1 / 2 : ℝ) * (s_vars n : ℝ) ^ rh ≤ ((s_vars n - rh : ℕ) : ℝ) ^ rh := by
+        have h1 : (1 / 2 : ℝ) ≤ (((s_vars n - rh : ℕ) : ℝ) / (s_vars n : ℝ)) ^ rh := by
+          have hcast_sub : ((s_vars n - rh : ℕ) : ℝ) = (s_vars n : ℝ) - (rh : ℝ) :=
+            Nat.cast_sub (by omega)
+          rw [hcast_sub, show ((s_vars n : ℝ) - (rh : ℝ)) / (s_vars n : ℝ) =
+                1 - (rh : ℝ) / (s_vars n : ℝ) by field_simp [hs_pos.ne']]
+          have hx0 : 0 ≤ (rh : ℝ) / (s_vars n : ℝ) := by positivity
+          have hx1 : (rh : ℝ) / (s_vars n : ℝ) ≤ 1 :=
+            (div_le_one hs_pos).mpr (by exact_mod_cast (show rh ≤ s_vars n by omega))
+          have hbern := one_sub_mul_le_pow_one_sub' hx0 hx1 rh
+          have hrh2 : (rh : ℝ) * ((rh : ℝ) / (s_vars n : ℝ)) ≤ 1 / 2 := by
+            rw [mul_div_assoc', div_le_iff₀ hs_pos]
+            have hrh_sq : (rh : ℝ) * (rh : ℝ) ≤ (C_D * w) ^ 2 := by
+              have hp := pow_le_pow_left₀ (Nat.cast_nonneg rh) hrh_le_D 2
+              linarith [hp, show (rh : ℝ) ^ 2 = (rh : ℝ) * (rh : ℝ) by ring]
+            linarith [hs_ge_poly, hCDw_nn, hrh_sq]
+          linarith [hbern, hrh2]
+        rw [div_pow, le_div_iff₀ (by positivity : (0 : ℝ) < (s_vars n : ℝ) ^ rh)] at h1
+        exact h1
+      -- Hence `(((s_vars n).choose (r₀ n)) ^ (h_mask n) : ℝ) ≤ 2 * (h_mask n : ℝ) ^ rh * ((s_vars n).choose rh : ℝ)`:
+      have hcr_le_rh_r : ((((s_vars n).choose (r₀ n)) ^ (h_mask n) : ℕ) : ℝ) ≤
+          2 * ((h_mask n : ℝ) ^ rh) * (((s_vars n).choose rh : ℕ) : ℝ) := by
+        have hr : ((s_vars n - rh : ℕ) : ℝ) ^ rh * ((((s_vars n).choose (r₀ n)) ^ (h_mask n) : ℕ) : ℝ) ≤
+            (s_vars n : ℝ) ^ rh * ((((s_vars n).choose rh : ℕ) : ℝ) * ((h_mask n : ℝ) ^ rh)) := by
+          exact_mod_cast hcr_vs_rh
+        have h1 := (mul_le_mul_of_nonneg_right hrh_half (Nat.cast_nonneg _)).trans hr
+        have hs_pow_pos : (0 : ℝ) < (s_vars n : ℝ) ^ rh := by positivity
+        have h2 : (1 / 2 : ℝ) * ((((s_vars n).choose (r₀ n)) ^ (h_mask n) : ℕ) : ℝ) ≤
+            (((s_vars n).choose rh : ℕ) : ℝ) * ((h_mask n : ℝ) ^ rh) := by
+          have hrew : (s_vars n : ℝ) ^ rh * ((1 / 2 : ℝ) * ((((s_vars n).choose (r₀ n)) ^ (h_mask n) : ℕ) : ℝ)) ≤
+              (s_vars n : ℝ) ^ rh * ((((s_vars n).choose rh : ℕ) : ℝ) * ((h_mask n : ℝ) ^ rh)) := by
+            linarith [h1]
+          exact le_of_mul_le_mul_left hrew hs_pow_pos
+        linarith [h2]
+      -- Also `((s_vars n - t : ℕ) : ℝ) ≥ (t : ℝ) * (2 : ℝ) ^ (w / 2)`:
+      have hst_ratio : (t : ℝ) * (2 : ℝ) ^ (w / 2) ≤ ((s_vars n - t : ℕ) : ℝ) := by
+        have hsum : (t : ℝ) * (2 : ℝ) ^ (w / 2) + (t : ℝ) ≤ (s_vars n : ℝ) := by
+          have hw_le_w2 : w ≤ w ^ 2 := by
+            have := mul_le_mul_of_nonneg_right (show (1 : ℝ) ≤ w by linarith only [hw_ge16]) hw_pos.le
+            linarith only [this, show w * w = w ^ 2 by ring]
+          have hCDw_le : C_D * w ≤ C_D * w ^ 2 :=
+            mul_le_mul_of_nonneg_left hw_le_w2 hC_D.le
+          have h2w_ge1 : (1 : ℝ) ≤ (2 : ℝ) ^ (w / 2) := by linarith only [h2w2_ge16]
+          calc
+            (t : ℝ) * (2 : ℝ) ^ (w / 2) + (t : ℝ)
+              ≤ (C_D * w) * (2 : ℝ) ^ (w / 2) + (C_D * w) * 1 := by
+                have p1 := mul_le_mul_of_nonneg_right ht_le_CDw (by positivity : (0 : ℝ) ≤ (2 : ℝ) ^ (w / 2))
+                linarith only [p1, ht_le_CDw]
+            _ ≤ (C_D * w ^ 2) * (2 : ℝ) ^ (w / 2) + (C_D * w ^ 2) * (2 : ℝ) ^ (w / 2) :=
+                add_le_add
+                  (mul_le_mul_of_nonneg_right hCDw_le (by positivity))
+                  (mul_le_mul hCDw_le h2w_ge1 (by positivity) (by positivity))
+            _ = (2 * C_D) * (w ^ 2 * (2 : ℝ) ^ (w / 2)) := by ring
+            _ ≤ (C_D ^ 2 + 4 * C_D + 8) * (w ^ 2 * (2 : ℝ) ^ (w / 2)) :=
+                mul_le_mul_of_nonneg_right (by linarith only [sq_nonneg C_D, hC_D]) (by positivity)
+            _ = (C_D ^ 2 + 4 * C_D + 8) * w ^ 2 * (2 : ℝ) ^ (w / 2) := by ring
+            _ ≤ (s_vars n : ℝ) := hs_ge_main
+        have hcast_st : ((s_vars n - t : ℕ) : ℝ) = (s_vars n : ℝ) - (t : ℝ) :=
+          Nat.cast_sub (m := t) (n := s_vars n) (by omega)
+        linarith only [hsum, hcast_st]
+      have hstep_δ_r : ((2 : ℝ) ^ ((w / 2) * (δ : ℝ))) * (((s_vars n).choose rh : ℕ) : ℝ) ≤
+          (((s_vars n).choose t : ℕ) : ℝ) := by
+        have ht_pos : (0 : ℝ) < (t : ℝ) ^ δ := by
+          have : (1 : ℝ) ≤ (t : ℝ) := by exact_mod_cast ht1
+          positivity
+        have hpow_δ : (t : ℝ) ^ δ * ((2 : ℝ) ^ (w / 2)) ^ δ ≤ ((s_vars n - t : ℕ) : ℝ) ^ δ := by
+          rw [← mul_pow]
+          exact pow_le_pow_left₀ (by positivity) hst_ratio δ
+        have hr_step : ((s_vars n - t : ℕ) : ℝ) ^ δ * (((s_vars n).choose rh : ℕ) : ℝ) ≤
+            (t : ℝ) ^ δ * (((s_vars n).choose t : ℕ) : ℝ) := by
+          exact_mod_cast hstep_δ
+        have hcomb := (mul_le_mul_of_nonneg_right hpow_δ (Nat.cast_nonneg _)).trans hr_step
+        have hrpow_eq : ((2 : ℝ) ^ (w / 2)) ^ δ = (2 : ℝ) ^ ((w / 2) * (δ : ℝ)) := by
+          rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+        rw [hrpow_eq] at hcomb
+        have hrew : (t : ℝ) ^ δ * ((2 : ℝ) ^ ((w / 2) * (δ : ℝ)) * (((s_vars n).choose rh : ℕ) : ℝ)) ≤
+            (t : ℝ) ^ δ * (((s_vars n).choose t : ℕ) : ℝ) := by
+          calc
+            (t : ℝ) ^ δ * ((2 : ℝ) ^ ((w / 2) * (δ : ℝ)) * (((s_vars n).choose rh : ℕ) : ℝ))
+              = ((t : ℝ) ^ δ * (2 : ℝ) ^ ((w / 2) * (δ : ℝ))) * (((s_vars n).choose rh : ℕ) : ℝ) := by ring
+            _ ≤ (t : ℝ) ^ δ * (((s_vars n).choose t : ℕ) : ℝ) := hcomb
+        exact le_of_mul_le_mul_left hrew ht_pos
+      have h2_wu_lb : (2 : ℝ) ^ ((c_h1 / 8) * w * u) ≤ (2 : ℝ) ^ ((w / 2) * (δ : ℝ)) := by
+        apply Real.rpow_le_rpow_of_exponent_le (by norm_num)
+        calc
+          (c_h1 / 8) * w * u = (w / 2) * ((c_h1 / 4) * u) := by ring
+          _ ≤ (w / 2) * (δ : ℝ) := mul_le_mul_of_nonneg_left hδ_lb (by positivity)
+      -- Now bound each upper-bound factor of `R_s + 1` in powers of `2`:
+      -- (i) `(L_sum n : ℝ) ≤ w ^ C_L = (2 : ℝ) ^ (C_L * u)`:
+      have hL_2 : (L_sum n : ℝ) ≤ (2 : ℝ) ^ (C_L * u) := by
+        calc
+          (L_sum n : ℝ) ≤ w ^ C_L := hL_ub
+          _ = ((2 : ℝ) ^ u) ^ C_L := by rw [hu_eq]
+          _ = (2 : ℝ) ^ (C_L * u) := by rw [← Real.rpow_mul (by norm_num), mul_comm]
+      -- (ii) `((dStar + 1 : ℕ) : ℝ) ^ (h_mask n) ≤ (2 : ℝ) ^ (2 * c_h2 * u ^ 2)`:
+      have hd1_2 : (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) ≤ (2 : ℝ) ^ (2 * c_h2 * u ^ 2) := by
+        have hCD_le_w : C_D + 2 ≤ w := hw_min_CD.trans hw_ge_wmin
+        have hd_le_D : dStar ≤ DStar := by
+          dsimp [DStar]; exact Nat.le_mul_of_pos_left _ (by omega)
+        have hd1_le_w2 : ((dStar + 1 : ℕ) : ℝ) ≤ w ^ 2 := by
+          have hd_r : (dStar : ℝ) ≤ C_D * w :=
+            (by exact_mod_cast hd_le_D : (dStar : ℝ) ≤ (DStar : ℝ)).trans hD_le_CDw
+          have hCDw_le_w2 : C_D * w + 1 ≤ w * w := by
+            have := mul_le_mul_of_nonneg_right (show C_D + 1 ≤ w by linarith [hCD_le_w]) hw_pos.le
+            linarith [this, hw_ge16]
+          push_cast
+          linarith [hd_r, hCDw_le_w2, show w * w = w ^ 2 by ring]
+        calc
+          (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) = ((dStar + 1 : ℕ) : ℝ) ^ (h_mask n) := by
+            push_cast; rfl
+          _ ≤ (w ^ 2) ^ (h_mask n) := pow_le_pow_left₀ (by positivity) hd1_le_w2 (h_mask n)
+          _ = (((2 : ℝ) ^ u) ^ (2 : ℕ)) ^ (h_mask n) := by rw [hu_eq]
+          _ = (2 : ℝ) ^ (2 * (h_mask n : ℝ) * u) := by
+            rw [← Real.rpow_natCast ((2 : ℝ) ^ u) 2, ← Real.rpow_mul (by norm_num),
+                ← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+            congr 1; push_cast; ring
+          _ ≤ (2 : ℝ) ^ (2 * c_h2 * u ^ 2) := by
+            apply Real.rpow_le_rpow_of_exponent_le (by norm_num)
+            calc
+              2 * (h_mask n : ℝ) * u ≤ 2 * (c_h2 * u) * u :=
+                mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hh_ub (by norm_num))
+                  (by linarith [hu_ge4])
+              _ = 2 * c_h2 * u ^ 2 := by ring
+      -- (iii) `(h_mask n : ℝ) ^ rh ≤ (2 : ℝ) ^ ((c_h1 / 16) * w * u)`:
+      have hhrh_2 : ((h_mask n : ℝ) ^ rh) ≤ (2 : ℝ) ^ ((c_h1 / 16) * w * u) := by
+        have hu_u1 : u₁ ≤ (c_h1 / (16 * C_D)) * u := by
+          have h1 : (16 * C_D / c_h1) * u₁ ≤ u := hu_min_u1.trans hu_ge_umin
+          have hpos_f : 0 < c_h1 / (16 * C_D) := by positivity
+          have hmul := mul_le_mul_of_nonneg_left h1 hpos_f.le
+          have hsimpl : (c_h1 / (16 * C_D)) * ((16 * C_D / c_h1) * u₁) = u₁ := by
+            field_simp [hc_h1.ne', hC_D.ne']
+          rwa [hsimpl] at hmul
+        have hh_le_2 : (h_mask n : ℝ) ≤ (2 : ℝ) ^ ((c_h1 / (16 * C_D)) * u) := by
+          have h1 := hu₁ ((c_h1 / (16 * C_D)) * u) hu_u1
+          have hsimpl : (c_h2 * ((16 * C_D) / c_h1)) * ((c_h1 / (16 * C_D)) * u) = c_h2 * u := by
+            field_simp [hc_h1.ne', hC_D.ne']
+          rw [hsimpl] at h1
+          exact hh_ub.trans h1
+        calc
+          ((h_mask n : ℝ) ^ rh) ≤ ((2 : ℝ) ^ ((c_h1 / (16 * C_D)) * u)) ^ rh :=
+            pow_le_pow_left₀ (by positivity) hh_le_2 rh
+          _ = (2 : ℝ) ^ (((c_h1 / (16 * C_D)) * u) * (rh : ℝ)) := by
+            rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+          _ ≤ (2 : ℝ) ^ ((c_h1 / 16) * w * u) := by
+            apply Real.rpow_le_rpow_of_exponent_le (by norm_num)
+            have hmul := mul_le_mul_of_nonneg_left hrh_le_D
+              (by positivity : 0 ≤ (c_h1 / (16 * C_D)) * u)
+            have hsimpl : ((c_h1 / (16 * C_D)) * u) * (C_D * w) = (c_h1 / 16) * w * u := by
+              field_simp [hC_D.ne']
+            rwa [hsimpl] at hmul
+      -- Combine (i), (ii), (iii) using `hu₂`: `(16 / c_h1) * (2 + C_L + 2 * c_h2) * u^2 ≤ 2^u = w`!
+      have hexp_sum_lt : (2 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u ≤
+          (c_h1 / 8) * w * u := by
+        have hu_u2 : u₂ ≤ u := hu_min_u2.trans hu_ge_umin
+        have h1 := hu₂ u hu_u2
+        rw [hu_eq] at h1
+        have hmul := mul_le_mul_of_nonneg_left h1 (by positivity : 0 ≤ c_h1 / 16)
+        have hsimpl : (c_h1 / 16) * (((16 / c_h1) * (2 + C_L + 2 * c_h2)) * u ^ 2) =
+            (2 + C_L + 2 * c_h2) * u ^ 2 := by field_simp [hc_h1.ne']
+        rw [hsimpl] at hmul
+        have hu_le_u2 : u ≤ u ^ 2 := by
+          have := mul_le_mul_of_nonneg_right (show (1 : ℝ) ≤ u by linarith [hu_ge4]) (show 0 ≤ u by linarith [hu_ge4])
+          linarith [show u * u = u ^ 2 by ring]
+        have h1_le_u2 : (1 : ℝ) ≤ u ^ 2 := by linarith [hu_ge4, hu_le_u2]
+        have hpoly : 2 + C_L * u + 2 * c_h2 * u ^ 2 ≤ (2 + C_L + 2 * c_h2) * u ^ 2 := by
+          have hCL : C_L * u ≤ C_L * u ^ 2 := mul_le_mul_of_nonneg_left hu_le_u2 hC_L
+          linarith [hCL, h1_le_u2]
+        have hw_u : (c_h1 / 16) * w ≤ (c_h1 / 16) * w * u := by
+          have := mul_le_mul_of_nonneg_left (show (1 : ℝ) ≤ u by linarith [hu_ge4])
+            (show 0 ≤ (c_h1 / 16) * w by positivity)
+          linarith
+        linarith [hpoly, hmul, hw_u]
+      have hcrh_ge1 : (1 : ℝ) ≤ (((s_vars n).choose rh : ℕ) : ℝ) := by
+        have : 1 ≤ (s_vars n).choose rh := Nat.choose_pos (by omega)
+        exact_mod_cast this
+      have hR_ub_r : (flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t : ℝ) + 1 ≤
+          (((s_vars n).choose t : ℕ) : ℝ) := by
+        have hodd_r : (flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t : ℝ) ≤
+            (L_sum n : ℝ) * (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) *
+              ((((s_vars n).choose (r₀ n)) ^ (h_mask n) : ℕ) : ℝ) :=
+          by exact_mod_cast hodd
+        have hR_prod : (flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t : ℝ) ≤
+            2 * (L_sum n : ℝ) * (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) *
+              ((h_mask n : ℝ) ^ rh) * (((s_vars n).choose rh : ℕ) : ℝ) := by
+          calc
+            (flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t : ℝ)
+              ≤ (L_sum n : ℝ) * (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) *
+                  (2 * ((h_mask n : ℝ) ^ rh) * (((s_vars n).choose rh : ℕ) : ℝ)) :=
+                hodd_r.trans (mul_le_mul_of_nonneg_left hcr_le_rh_r (by positivity))
+            _ = 2 * (L_sum n : ℝ) * (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) *
+                  ((h_mask n : ℝ) ^ rh) * (((s_vars n).choose rh : ℕ) : ℝ) := by ring
+        have hcoeff_le : 2 * (L_sum n : ℝ) * (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) *
+            ((h_mask n : ℝ) ^ rh) + 1 ≤
+            (2 : ℝ) ^ ((2 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) := by
+          have hprod2 : 2 * (L_sum n : ℝ) * (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) *
+              ((h_mask n : ℝ) ^ rh) ≤
+              (2 : ℝ) ^ ((1 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) := by
+            calc
+              2 * (L_sum n : ℝ) * (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) * ((h_mask n : ℝ) ^ rh)
+                ≤ (2 : ℝ) ^ (1 : ℝ) * (2 : ℝ) ^ (C_L * u) * (2 : ℝ) ^ (2 * c_h2 * u ^ 2) *
+                    (2 : ℝ) ^ ((c_h1 / 16) * w * u) := by
+                  rw [Real.rpow_one]
+                  have p1 := mul_le_mul_of_nonneg_left hL_2 (by norm_num : (0 : ℝ) ≤ 2)
+                  have p2 := mul_le_mul p1 hd1_2 (by positivity) (by positivity)
+                  exact mul_le_mul p2 hhrh_2 (by positivity) (by positivity)
+              _ = (2 : ℝ) ^ ((1 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) := by
+                  rw [← Real.rpow_add (by norm_num), ← Real.rpow_add (by norm_num),
+                      ← Real.rpow_add (by norm_num)]
+          have hge1 : (1 : ℝ) ≤
+              (2 : ℝ) ^ ((1 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) :=
+            Real.one_le_rpow (by norm_num) (by positivity)
+          have hdouble :
+              2 * (2 : ℝ) ^ ((1 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) =
+              (2 : ℝ) ^ ((2 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) := by
+            calc
+              (2 : ℝ) * (2 : ℝ) ^ ((1 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u)
+                = (2 : ℝ) ^ (1 : ℝ) *
+                    (2 : ℝ) ^ ((1 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) := by
+                    rw [Real.rpow_one]
+              _ = (2 : ℝ) ^ ((1 : ℝ) + ((1 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u)) :=
+                    (Real.rpow_add (by norm_num) _ _).symm
+              _ = (2 : ℝ) ^ ((2 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) := by
+                    congr 1; ring
+          linarith only [hprod2, hge1, hdouble]
+        calc
+          (flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t : ℝ) + 1
+            ≤ (2 * (L_sum n : ℝ) * (((dStar + 1) ^ (h_mask n) : ℕ) : ℝ) *
+                ((h_mask n : ℝ) ^ rh) + 1) * (((s_vars n).choose rh : ℕ) : ℝ) := by
+              linarith only [hR_prod, hcrh_ge1]
+          _ ≤ (2 : ℝ) ^ ((2 : ℝ) + C_L * u + 2 * c_h2 * u ^ 2 + (c_h1 / 16) * w * u) *
+                (((s_vars n).choose rh : ℕ) : ℝ) :=
+              mul_le_mul_of_nonneg_right hcoeff_le (Nat.cast_nonneg _)
+          _ ≤ (2 : ℝ) ^ ((c_h1 / 8) * w * u) * (((s_vars n).choose rh : ℕ) : ℝ) :=
+              mul_le_mul_of_nonneg_right
+                (Real.rpow_le_rpow_of_exponent_le (by norm_num) hexp_sum_lt) (Nat.cast_nonneg _)
+          _ ≤ (2 : ℝ) ^ ((w / 2) * (δ : ℝ)) * (((s_vars n).choose rh : ℕ) : ℝ) :=
+              mul_le_mul_of_nonneg_right h2_wu_lb (Nat.cast_nonneg _)
+          _ ≤ (((s_vars n).choose t : ℕ) : ℝ) := hstep_δ_r
+      exact_mod_cast hR_ub_r
+    -- Step B: `gap_of_deg_diff_two` via `regime_a2_quad`:
+    have hw_w3 : w₃ ≤ w / 2 := by
+      have h2w3 : 2 * w₃ ≤ w := hw_min_w3.trans hw_ge_wmin
+      linarith only [h2w3]
+    have hquad := regime_a2_quad hc_s hC_D hn16 hw_ge16 hw_eq hw_w3 hw₃ h2w2_ge16
+      hs_lb (by omega) ht_le_CDw hs_ge_poly
+    have hgap := gap_of_deg_diff_two hc_s ht1 ht2 hs_big hs_lb hR_lt h4t hquad
+    exact flattening_recovery_of_gap hs_m ht_D hR_lt hgap
+
+private lemma regime_b_gap
+    {n s_val t R_val : ℕ} {ε_s : ℝ}
+    (hε_s : 0 < ε_s) (hn4 : 4 ≤ n) (ht1 : 1 ≤ t)
+    (hs_lb : (((t + 1 : ℕ) : ℝ) + ε_s) * (n : ℝ) ≤ (s_val : ℝ))
+    (hs_ge_t : 2 * t + 2 ≤ s_val)
+    (hε_n : 16 * ((t + 1 : ℕ) : ℝ) ^ 2 + 8 * ((t + 1 : ℕ) : ℝ) ≤ ε_s * (n : ℝ))
+    (hR_lt : R_val < s_val.choose t) :
+    ((n * s_val.choose t + R_val : ℕ) : ℝ) + (ε_s / 4) * (n : ℝ) + 1 ≤
+      (((s_val - t).choose (t + 1) : ℕ) : ℝ) := by
+  have hstep1 := Nat.choose_succ_right_eq (s_val - t) t
+  have hsub2t : s_val - t - t = s_val - 2 * t := by omega
+  rw [hsub2t] at hstep1
+  have hstep_r : (((s_val - t).choose (t + 1) : ℕ) : ℝ) * ((t + 1 : ℕ) : ℝ) =
+      (((s_val - t).choose t : ℕ) : ℝ) * ((s_val - 2 * t : ℕ) : ℝ) := by
+    exact_mod_cast hstep1
+  have hs_pos : (0 : ℝ) < (s_val : ℝ) := lt_of_lt_of_le (by positivity) hs_lb
+  have hnat_cmp := sub_two_pow_mul_choose_le (s := s_val) (t := t) (by omega)
+  have hr_cmp : (((s_val - 2 * t : ℕ) : ℝ) / (s_val : ℝ)) ^ t * (s_val.choose t : ℝ) ≤
+      (((s_val - t).choose t : ℕ) : ℝ) := by
+    rw [div_pow, div_mul_eq_mul_div, div_le_iff₀ (by positivity : (0 : ℝ) < (s_val : ℝ) ^ t)]
+    have h1 : (((s_val - 2 * t) ^ t * s_val.choose t : ℕ) : ℝ) ≤
+        (((s_val) ^ t * (s_val - t).choose t : ℕ) : ℝ) := by exact_mod_cast hnat_cmp
+    push_cast at h1; linarith only [h1]
+  have hbern : 1 - (2 * (t : ℝ) ^ 2) / (s_val : ℝ) ≤
+      (((s_val - 2 * t : ℕ) : ℝ) / (s_val : ℝ)) ^ t := by
+    have hcast_sub : ((s_val - 2 * t : ℕ) : ℝ) = (s_val : ℝ) - 2 * (t : ℝ) := by
+      rw [Nat.cast_sub (by omega)]; push_cast; ring
+    rw [hcast_sub, show ((s_val : ℝ) - 2 * (t : ℝ)) / (s_val : ℝ) =
+          1 - (2 * (t : ℝ)) / (s_val : ℝ) by field_simp [hs_pos.ne']]
+    have hx0 : 0 ≤ (2 * (t : ℝ)) / (s_val : ℝ) := by positivity
+    have hx1 : (2 * (t : ℝ)) / (s_val : ℝ) ≤ 1 :=
+      (div_le_one hs_pos).mpr (by exact_mod_cast (show 2 * t ≤ s_val by omega))
+    have hb := one_sub_mul_le_pow_one_sub' hx0 hx1 t
+    have heq : (t : ℝ) * ((2 * (t : ℝ)) / (s_val : ℝ)) = (2 * (t : ℝ) ^ 2) / (s_val : ℝ) := by
+      ring
+    linarith only [hb, heq]
+  have hprod_lb : ((s_val : ℝ) - 4 * (t : ℝ) ^ 2) * (s_val.choose t : ℝ) ≤
+      (((s_val - t).choose (t + 1) : ℕ) : ℝ) * ((t + 1 : ℕ) : ℝ) := by
+    rw [hstep_r]
+    have hcast_sub : ((s_val - 2 * t : ℕ) : ℝ) = (s_val : ℝ) - 2 * (t : ℝ) := by
+      rw [Nat.cast_sub (by omega)]; push_cast; ring
+    have h1 : (1 - (2 * (t : ℝ) ^ 2) / (s_val : ℝ)) * (s_val.choose t : ℝ) ≤
+        (((s_val - t).choose t : ℕ) : ℝ) :=
+      (mul_le_mul_of_nonneg_right hbern (Nat.cast_nonneg _)).trans hr_cmp
+    have h2 := mul_le_mul_of_nonneg_right h1 (Nat.cast_nonneg (s_val - 2 * t))
+    have halg : (s_val : ℝ) - 4 * (t : ℝ) ^ 2 ≤
+        (1 - (2 * (t : ℝ) ^ 2) / (s_val : ℝ)) * ((s_val : ℝ) - 2 * (t : ℝ)) := by
+      apply le_of_mul_le_mul_right _ hs_pos
+      have hrhs_mul :
+          ((1 - (2 * (t : ℝ) ^ 2) / (s_val : ℝ)) * ((s_val : ℝ) - 2 * (t : ℝ))) *
+            (s_val : ℝ) =
+          ((s_val : ℝ) - 2 * (t : ℝ) ^ 2) * ((s_val : ℝ) - 2 * (t : ℝ)) := by
+        calc
+          ((1 - (2 * (t : ℝ) ^ 2) / (s_val : ℝ)) * ((s_val : ℝ) - 2 * (t : ℝ))) *
+              (s_val : ℝ)
+            = ((1 - (2 * (t : ℝ) ^ 2) / (s_val : ℝ)) * (s_val : ℝ)) *
+                ((s_val : ℝ) - 2 * (t : ℝ)) := by ring
+          _ = ((s_val : ℝ) - 2 * (t : ℝ) ^ 2) * ((s_val : ℝ) - 2 * (t : ℝ)) := by
+              rw [sub_mul, one_mul, div_mul_cancel₀ _ hs_pos.ne']
+      rw [hrhs_mul]
+      have ht_ge1 : (1 : ℝ) ≤ (t : ℝ) := by exact_mod_cast ht1
+      have hdiff_nn : (0 : ℝ) ≤
+          2 * (t : ℝ) * (s_val : ℝ) * ((t : ℝ) - 1) + 4 * (t : ℝ) ^ 3 :=
+        add_nonneg
+          (mul_nonneg (by positivity) (by linarith only [ht_ge1]))
+          (by positivity)
+      have hid :
+          ((s_val : ℝ) - 2 * (t : ℝ) ^ 2) * ((s_val : ℝ) - 2 * (t : ℝ)) -
+            ((s_val : ℝ) - 4 * (t : ℝ) ^ 2) * (s_val : ℝ) =
+          2 * (t : ℝ) * (s_val : ℝ) * ((t : ℝ) - 1) + 4 * (t : ℝ) ^ 3 := by ring
+      linarith only [hdiff_nn, hid]
+    calc
+      ((s_val : ℝ) - 4 * (t : ℝ) ^ 2) * (s_val.choose t : ℝ)
+        ≤ ((1 - (2 * (t : ℝ) ^ 2) / (s_val : ℝ)) * ((s_val : ℝ) - 2 * (t : ℝ))) *
+            (s_val.choose t : ℝ) :=
+          mul_le_mul_of_nonneg_right halg (Nat.cast_nonneg _)
+      _ = ((1 - (2 * (t : ℝ) ^ 2) / (s_val : ℝ)) * (s_val.choose t : ℝ)) *
+            ((s_val - 2 * t : ℕ) : ℝ) := by rw [hcast_sub]; ring
+      _ ≤ (((s_val - t).choose t : ℕ) : ℝ) * ((s_val - 2 * t : ℕ) : ℝ) := h2
+  have hs_minus : (((t + 1 : ℕ) : ℝ) + ε_s / 2) * (n : ℝ) ≤ (s_val : ℝ) - 4 * (t : ℝ) ^ 2 := by
+    have ht_lt : (t : ℝ) ^ 2 ≤ ((t + 1 : ℕ) : ℝ) ^ 2 :=
+      pow_le_pow_left₀ (Nat.cast_nonneg t) (by exact_mod_cast Nat.le_succ t) 2
+    have h4t_le : 4 * (t : ℝ) ^ 2 ≤ (ε_s / 2) * (n : ℝ) := by
+      have h1 : (0 : ℝ) ≤ ((t + 1 : ℕ) : ℝ) := Nat.cast_nonneg _
+      have h2 : (0 : ℝ) ≤ ((t + 1 : ℕ) : ℝ) ^ 2 := sq_nonneg _
+      linarith only [ht_lt, hε_n, h1, h2]
+    linarith only [h4t_le, hs_lb]
+  have hchoose_ge_s : (s_val : ℝ) ≤ (s_val.choose t : ℝ) :=
+    by exact_mod_cast (choose_ge_self ht1 (by omega))
+  have hchoose_ge_tn : ((t + 1 : ℕ) : ℝ) * (n : ℝ) ≤ (s_val.choose t : ℝ) := by
+    have hεn_nn : 0 ≤ ε_s * (n : ℝ) := by positivity
+    linarith only [hs_lb, hεn_nn, hchoose_ge_s]
+  have hR_le : (R_val : ℝ) ≤ (s_val.choose t : ℝ) := by exact_mod_cast hR_lt.le
+  have ht1_pos : (0 : ℝ) < ((t + 1 : ℕ) : ℝ) := by positivity
+  suffices hmul_t1 :
+      (((n * s_val.choose t + R_val : ℕ) : ℝ) + (ε_s / 4) * (n : ℝ) + 1) * ((t + 1 : ℕ) : ℝ) ≤
+      (((s_val - t).choose (t + 1) : ℕ) : ℝ) * ((t + 1 : ℕ) : ℝ) by
+    exact le_of_mul_le_mul_right hmul_t1 ht1_pos
+  refine le_trans ?_ ((mul_le_mul_of_nonneg_right hs_minus (Nat.cast_nonneg _)).trans hprod_lb)
+  have ht1_ge1 : (1 : ℝ) ≤ ((t + 1 : ℕ) : ℝ) := by exact_mod_cast (show 1 ≤ t + 1 by omega)
+  have ht1_le_ε4 : ((t + 1 : ℕ) : ℝ) ≤ (ε_s / 4) * (n : ℝ) := by
+    have h2 : (0 : ℝ) ≤ ((t + 1 : ℕ) : ℝ) ^ 2 := sq_nonneg _
+    linarith only [hε_n, h2]
+  have hpart1 : (R_val : ℝ) * ((t + 1 : ℕ) : ℝ) ≤
+      (ε_s / 4) * (n : ℝ) * (s_val.choose t : ℝ) := by
+    calc
+      (R_val : ℝ) * ((t + 1 : ℕ) : ℝ)
+        ≤ (s_val.choose t : ℝ) * ((ε_s / 4) * (n : ℝ)) :=
+          mul_le_mul hR_le ht1_le_ε4 (by positivity) (Nat.cast_nonneg _)
+      _ = (ε_s / 4) * (n : ℝ) * (s_val.choose t : ℝ) := by ring
+  have hpart2 : ((ε_s / 4) * (n : ℝ) + 1) * ((t + 1 : ℕ) : ℝ) ≤
+      (ε_s / 4) * (n : ℝ) * (s_val.choose t : ℝ) := by
+    have h1_le_ε4 : (1 : ℝ) ≤ (ε_s / 4) * (n : ℝ) := ht1_ge1.trans ht1_le_ε4
+    have h2t_le_choose : 2 * ((t + 1 : ℕ) : ℝ) ≤ (s_val.choose t : ℝ) := by
+      have hn_ge2 : (2 : ℝ) ≤ (n : ℝ) := by exact_mod_cast (show 2 ≤ n by omega)
+      have hmul2 := mul_le_mul_of_nonneg_left hn_ge2 (Nat.cast_nonneg (t + 1))
+      linarith only [hmul2, hchoose_ge_tn]
+    calc
+      ((ε_s / 4) * (n : ℝ) + 1) * ((t + 1 : ℕ) : ℝ)
+        ≤ (2 * ((ε_s / 4) * (n : ℝ))) * ((t + 1 : ℕ) : ℝ) :=
+          mul_le_mul_of_nonneg_right (by linarith only [h1_le_ε4]) (Nat.cast_nonneg _)
+      _ = ((ε_s / 4) * (n : ℝ)) * (2 * ((t + 1 : ℕ) : ℝ)) := by ring
+      _ ≤ (ε_s / 4) * (n : ℝ) * (s_val.choose t : ℝ) :=
+          mul_le_mul_of_nonneg_left h2t_le_choose (by positivity)
+  push_cast at hpart1 hpart2 ⊢
+  linarith only [hpart1, hpart2]
+
+private lemma thm_flattening_regime_b :
+    ∀ (r₀ : ℕ) (L_sum s_vars m : ℕ → ℕ) {ε_s : ℝ} (_hε_s : 0 < ε_s),
+       (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀, (L_sum n : ℝ) ≤ (n : ℝ) ^ ε) →
+       (∀ n : ℕ, ((3 * ((2 * r₀ + 1 : ℕ) : ℝ) + 1) / 2 + ε_s) * (n : ℝ) ≤ (s_vars n : ℝ) ∧
+         s_vars n ≤ m n) →
+       let dStar := 2 * r₀ + 1
+       let DStar := 3 * dStar
+       let t := DStar / 2
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+           flatteningRankBound (s_vars n) dStar 3 (L_sum n) t < (s_vars n).choose t ∧
+           (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+           ∀ s : Fin n → F2,
+             1 - (2 : ℝ) ^ (-(ε_s / 4) * (n : ℝ)) ≤
+               ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                 (ERM dStar (m n) 3 (L_sum n))).prob
+                 (fun UE =>
+                   let Y : RM DStar (m n) :=
+                     ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                      BoolPoly.isDegLe_add
+                        (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                          BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                        UE.2.2⟩
+                   flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s) := by
+    intro r₀ L_sum s_vars m ε_s hε_s hL_o hs_m_all
+    let dStar := 2 * r₀ + 1
+    let DStar := 3 * dStar
+    let t := DStar / 2
+    have ht_eq : t = 3 * r₀ + 1 := by dsimp [t, DStar, dStar]; omega
+    have hDt_eq : DStar - t = t + 1 := by dsimp [t, DStar, dStar]; omega
+    have ht1 : 1 ≤ t := by omega
+    have ht_D : t ≤ DStar := by omega
+    have hc_base : (3 * ((2 * r₀ + 1 : ℕ) : ℝ) + 1) / 2 = ((t + 1 : ℕ) : ℝ) := by
+      rw [ht_eq]; push_cast; ring
+    obtain ⟨c_s, hc_s_def, hc_s⟩ : ∃ c_s : ℝ, c_s = ((t + 1 : ℕ) : ℝ) + ε_s ∧ 0 < c_s :=
+      ⟨_, rfl, by positivity⟩
+    obtain ⟨n_L, hn_L⟩ := hL_o (1 / 2 : ℝ) (by norm_num)
+    obtain ⟨C_R, hC_R_def, hC_R_nn⟩ :
+        ∃ C_R : ℝ, C_R = (((dStar + 1) ^ 3 : ℕ) : ℝ) * ((2 ^ t * t.factorial : ℕ) : ℝ) ∧ 0 ≤ C_R :=
+      ⟨_, rfl, by positivity⟩
+    obtain ⟨N₁, hN₁_ge⟩ : ∃ N₁ : ℕ, (((2 * C_R + 4) / c_s) ^ 2) ≤ (N₁ : ℝ) :=
+      ⟨Nat.ceil _, Nat.le_ceil _⟩
+    obtain ⟨N₂, hN₂_ge⟩ : ∃ N₂ : ℕ, (4 * (t : ℝ) ^ 2 + ((DStar : ℝ) + (t : ℝ) + 4)) ≤ (N₂ : ℝ) :=
+      ⟨Nat.ceil _, Nat.le_ceil _⟩
+    obtain ⟨N₃, hN₃_ge⟩ : ∃ N₃ : ℕ, ((16 * ((t + 1 : ℕ) : ℝ) ^ 2 + 8 * ((t + 1 : ℕ) : ℝ)) / ε_s) ≤ (N₃ : ℝ) :=
+      ⟨Nat.ceil _, Nat.le_ceil _⟩
+    refine ⟨max (max 4 n_L) (max N₁ (max N₂ N₃)), fun n hn => ?_⟩
+    have hn4 : 4 ≤ n := (le_max_left 4 n_L).trans ((le_max_left _ _).trans hn)
+    have hL_half : (L_sum n : ℝ) ≤ (n : ℝ) ^ (1 / 2 : ℝ) :=
+      hn_L n ((le_max_right 4 n_L).trans ((le_max_left _ _).trans hn))
+    have hN₁ : N₁ ≤ n := (le_max_left N₁ _).trans ((le_max_right _ _).trans hn)
+    have hN₂ : N₂ ≤ n := (le_max_left N₂ N₃).trans ((le_max_right N₁ _).trans ((le_max_right _ _).trans hn))
+    have hN₃ : N₃ ≤ n := (le_max_right N₂ N₃).trans ((le_max_right N₁ _).trans ((le_max_right _ _).trans hn))
+    obtain ⟨hs_lb0, hs_m⟩ := hs_m_all n
+    have hs_lb : c_s * (n : ℝ) ≤ (s_vars n : ℝ) := by
+      rw [hc_s_def, ← hc_base]; exact hs_lb0
+    have hc_s_ge2 : 2 ≤ c_s := by
+      rw [hc_s_def]
+      have : (2 : ℝ) ≤ ((t + 1 : ℕ) : ℝ) := by exact_mod_cast (show 2 ≤ t + 1 by omega)
+      linarith [this, hε_s]
+    have hs_ge_n : (n : ℝ) ≤ (s_vars n : ℝ) := by
+      have := mul_le_mul_of_nonneg_right (show (1 : ℝ) ≤ c_s by linarith [hc_s_ge2]) (Nat.cast_nonneg n)
+      linarith [this, hs_lb]
+    refine ⟨hs_m, ht_D, ?_⟩
+    have hs_ge_N₂ : 4 * (t : ℝ) ^ 2 + ((DStar : ℝ) + (t : ℝ) + 4) ≤ (s_vars n : ℝ) :=
+      (hN₂_ge.trans (Nat.cast_le.mpr hN₂)).trans hs_ge_n
+    have h2r_le_s : 2 * r₀ ≤ s_vars n := by
+      have : (DStar : ℝ) ≤ (s_vars n : ℝ) := by linarith [hs_ge_N₂, sq_nonneg (t : ℝ)]
+      have hDs : DStar ≤ s_vars n := by exact_mod_cast this
+      dsimp [DStar, dStar] at hDs; omega
+    have hR_lt : flatteningRankBound (s_vars n) dStar 3 (L_sum n) t < (s_vars n).choose t := by
+      have hodd := (thm_flattening n).2.2 (h_mask := 3) (L_sum := L_sum n) (t := t) h2r_le_s
+      have hcr : ((s_vars n).choose r₀) ^ 3 ≤ (s_vars n) ^ (t - 1) := by
+        calc
+          ((s_vars n).choose r₀) ^ 3 ≤ ((s_vars n) ^ r₀) ^ 3 :=
+            Nat.pow_le_pow_left (choose_le_pow r₀ (s_vars n)) 3
+          _ = (s_vars n) ^ (r₀ * 3) := (pow_mul _ _ _).symm
+          _ = (s_vars n) ^ (t - 1) := by congr 1; omega
+      have hR_ub_nat : flatteningRankBound (s_vars n) dStar 3 (L_sum n) t ≤
+          L_sum n * ((dStar + 1) ^ 3) * (s_vars n) ^ (t - 1) :=
+        hodd.trans (Nat.mul_le_mul_left _ hcr)
+      have hts_le : t ≤ s_vars n := by
+        have : (t : ℝ) ≤ (s_vars n : ℝ) := by linarith [hs_ge_N₂, sq_nonneg (t : ℝ)]
+        exact_mod_cast this
+      have hchoose_lb_nat := sub_pow_le_choose_mul_fact t (s_vars n) hts_le
+      have hsub_half : (s_vars n : ℝ) / 2 ≤ ((s_vars n - t : ℕ) : ℝ) := by
+        rw [Nat.cast_sub hts_le]
+        have : (1 : ℝ) ≤ (t : ℝ) := by exact_mod_cast ht1
+        nlinarith [hs_ge_N₂]
+      have hchoose_lb_r : (s_vars n : ℝ) ^ t ≤
+          ((2 ^ t * t.factorial : ℕ) : ℝ) * ((s_vars n).choose t : ℝ) := by
+        have h1 : ((s_vars n : ℝ) / 2) ^ t ≤ ((s_vars n - t : ℕ) : ℝ) ^ t :=
+          pow_le_pow_left₀ (by positivity) hsub_half t
+        rw [div_pow, div_le_iff₀ (by positivity : (0 : ℝ) < (2 : ℝ) ^ t)] at h1
+        have h2 : (((s_vars n - t) ^ t : ℕ) : ℝ) ≤ (((s_vars n).choose t * t.factorial : ℕ) : ℝ) :=
+          by exact_mod_cast hchoose_lb_nat
+        push_cast at h2 ⊢
+        exact (h1.trans (mul_le_mul_of_nonneg_right h2 (by positivity))).trans_eq (by ring)
+      have hsqrt_n : (2 * C_R + 4) / c_s ≤ (n : ℝ) ^ (1 / 2 : ℝ) := by
+        have h1 : (((2 * C_R + 4) / c_s) ^ 2) ≤ (n : ℝ) :=
+          hN₁_ge.trans (Nat.cast_le.mpr hN₁)
+        have hnr : ((n : ℝ) ^ (1 / 2 : ℝ)) ^ 2 = (n : ℝ) := by
+          rw [← Real.rpow_natCast, ← Real.rpow_mul (by positivity)]; norm_num
+        rw [← hnr] at h1
+        have hpos_lhs : 0 ≤ (2 * C_R + 4) / c_s := by positivity
+        nlinarith [h1, hpos_lhs, Real.rpow_nonneg (Nat.cast_nonneg (α := ℝ) n) (1 / 2 : ℝ)]
+      have hs_gt : (2 * C_R + 4) * (n : ℝ) ^ (1 / 2 : ℝ) ≤ (s_vars n : ℝ) := by
+        have hmul := mul_le_mul_of_nonneg_right hsqrt_n
+          (by positivity : (0 : ℝ) ≤ c_s * (n : ℝ) ^ (1 / 2 : ℝ))
+        have hsimpl : ((2 * C_R + 4) / c_s) * (c_s * (n : ℝ) ^ (1 / 2 : ℝ)) =
+            (2 * C_R + 4) * (n : ℝ) ^ (1 / 2 : ℝ) := by field_simp [hc_s.ne']
+        have hnn : (n : ℝ) ^ (1 / 2 : ℝ) * (n : ℝ) ^ (1 / 2 : ℝ) = (n : ℝ) := by
+          rw [← Real.rpow_add (by positivity)]; norm_num
+        have hrhs : (n : ℝ) ^ (1 / 2 : ℝ) * (c_s * (n : ℝ) ^ (1 / 2 : ℝ)) = c_s * (n : ℝ) := by
+          calc
+            (n : ℝ) ^ (1 / 2 : ℝ) * (c_s * (n : ℝ) ^ (1 / 2 : ℝ))
+              = c_s * ((n : ℝ) ^ (1 / 2 : ℝ) * (n : ℝ) ^ (1 / 2 : ℝ)) := by ring
+            _ = c_s * (n : ℝ) := by rw [hnn]
+        linarith [hmul, hsimpl, hrhs, hs_lb]
+      have hR_r : (flatteningRankBound (s_vars n) dStar 3 (L_sum n) t : ℝ) + 1 ≤
+          ((s_vars n).choose t : ℝ) := by
+        have hR_ub_r : (flatteningRankBound (s_vars n) dStar 3 (L_sum n) t : ℝ) ≤
+            (L_sum n : ℝ) * (((dStar + 1) ^ 3 : ℕ) : ℝ) * (s_vars n : ℝ) ^ (t - 1) :=
+          by exact_mod_cast hR_ub_nat
+        have hst : (s_vars n : ℝ) ^ t = (s_vars n : ℝ) * (s_vars n : ℝ) ^ (t - 1) := by
+          conv_lhs => rw [← Nat.sub_add_cancel ht1, pow_succ']
+        have hs_pow_ge1 : (1 : ℝ) ≤ (s_vars n : ℝ) ^ (t - 1) :=
+          one_le_pow₀ (by linarith [hs_ge_n, show (4 : ℝ) ≤ (n : ℝ) from by exact_mod_cast hn4])
+        have hden_pos : (0 : ℝ) < ((2 ^ t * t.factorial : ℕ) : ℝ) := by
+          have : 0 < 2 ^ t * t.factorial := Nat.mul_pos (Nat.pow_pos (by decide)) (Nat.factorial_pos t)
+          exact_mod_cast this
+        have hmul_den : (((flatteningRankBound (s_vars n) dStar 3 (L_sum n) t : ℝ) + 1)) *
+            ((2 ^ t * t.factorial : ℕ) : ℝ) ≤ (s_vars n : ℝ) ^ t := by
+          have hden_le_CR : ((2 ^ t * t.factorial : ℕ) : ℝ) ≤ C_R := by
+            rw [hC_R_def]
+            have : (1 : ℝ) ≤ (((dStar + 1) ^ 3 : ℕ) : ℝ) :=
+              by exact_mod_cast (Nat.one_le_pow 3 (dStar + 1) (by omega))
+            exact le_mul_of_one_le_left hden_pos.le this
+          have h1 : (flatteningRankBound (s_vars n) dStar 3 (L_sum n) t : ℝ) *
+              ((2 ^ t * t.factorial : ℕ) : ℝ) ≤
+              (n : ℝ) ^ (1 / 2 : ℝ) * C_R * (s_vars n : ℝ) ^ (t - 1) := by
+            rw [hC_R_def]
+            calc
+              (flatteningRankBound (s_vars n) dStar 3 (L_sum n) t : ℝ) *
+                  ((2 ^ t * t.factorial : ℕ) : ℝ)
+                ≤ ((L_sum n : ℝ) * (((dStar + 1) ^ 3 : ℕ) : ℝ) * (s_vars n : ℝ) ^ (t - 1)) *
+                    ((2 ^ t * t.factorial : ℕ) : ℝ) :=
+                  mul_le_mul_of_nonneg_right hR_ub_r hden_pos.le
+              _ ≤ ((n : ℝ) ^ (1 / 2 : ℝ) * (((dStar + 1) ^ 3 : ℕ) : ℝ) *
+                    (s_vars n : ℝ) ^ (t - 1)) * ((2 ^ t * t.factorial : ℕ) : ℝ) := by
+                  refine mul_le_mul_of_nonneg_right ?_ hden_pos.le
+                  exact mul_le_mul_of_nonneg_right
+                    (mul_le_mul_of_nonneg_right hL_half (by positivity)) (by positivity)
+              _ = (n : ℝ) ^ (1 / 2 : ℝ) *
+                  ((((dStar + 1) ^ 3 : ℕ) : ℝ) * ((2 ^ t * t.factorial : ℕ) : ℝ)) *
+                  (s_vars n : ℝ) ^ (t - 1) := by ring
+          have hn12_ge1 : (1 : ℝ) ≤ (n : ℝ) ^ (1 / 2 : ℝ) :=
+            Real.one_le_rpow (by exact_mod_cast (show 1 ≤ n by omega)) (by norm_num)
+          rw [hst]
+          have hCR_le : C_R ≤ (n : ℝ) ^ (1 / 2 : ℝ) * (C_R + 4) * (s_vars n : ℝ) ^ (t - 1) := by
+            calc
+              C_R = 1 * C_R * 1 := by ring
+              _ ≤ (n : ℝ) ^ (1 / 2 : ℝ) * (C_R + 4) * (s_vars n : ℝ) ^ (t - 1) :=
+                mul_le_mul (mul_le_mul hn12_ge1 (by linarith) hC_R_nn (by positivity))
+                  hs_pow_ge1 (by norm_num) (by positivity)
+          calc
+            ((flatteningRankBound (s_vars n) dStar 3 (L_sum n) t : ℝ) + 1) *
+                ((2 ^ t * t.factorial : ℕ) : ℝ)
+              ≤ (n : ℝ) ^ (1 / 2 : ℝ) * C_R * (s_vars n : ℝ) ^ (t - 1) + C_R := by linarith
+            _ ≤ (n : ℝ) ^ (1 / 2 : ℝ) * C_R * (s_vars n : ℝ) ^ (t - 1) +
+                (n : ℝ) ^ (1 / 2 : ℝ) * (C_R + 4) * (s_vars n : ℝ) ^ (t - 1) := by linarith
+            _ = ((2 * C_R + 4) * (n : ℝ) ^ (1 / 2 : ℝ)) * (s_vars n : ℝ) ^ (t - 1) := by ring
+            _ ≤ (s_vars n : ℝ) * (s_vars n : ℝ) ^ (t - 1) :=
+                mul_le_mul_of_nonneg_right hs_gt (by positivity)
+        have hcomb := hmul_den.trans hchoose_lb_r
+        have hrew : ((2 ^ t * t.factorial : ℕ) : ℝ) * ((s_vars n).choose t : ℝ) =
+            ((s_vars n).choose t : ℝ) * ((2 ^ t * t.factorial : ℕ) : ℝ) := mul_comm _ _
+        rw [hrew] at hcomb
+        exact le_of_mul_le_mul_right hcomb hden_pos
+      exact_mod_cast hR_r
+    -- Gap `(s_vars n - t).choose (t + 1) ≥ n * (s_vars n).choose t + R_s + (ε_s / 4) * n + 1`:
+    have hgap : ((n * (s_vars n).choose t + flatteningRankBound (s_vars n) dStar 3 (L_sum n) t : ℕ) : ℝ) +
+        (ε_s / 4) * (n : ℝ) + 1 ≤ (((s_vars n - t).choose (DStar - t) : ℕ) : ℝ) := by
+      rw [hDt_eq]
+      have h2t_le : 2 * t + 2 ≤ s_vars n := by
+        have hr : ((2 * t + 2 : ℕ) : ℝ) ≤ (s_vars n : ℝ) := by
+          push_cast
+          have ht_ge1 : (1 : ℝ) ≤ (t : ℝ) := by exact_mod_cast ht1
+          have ht_le_t2 : (t : ℝ) ≤ (t : ℝ) ^ 2 := by
+            have := mul_le_mul_of_nonneg_right ht_ge1 (Nat.cast_nonneg t)
+            linarith only [this, show (t : ℝ) * (t : ℝ) = (t : ℝ) ^ 2 by ring]
+          have hD_nn : (0 : ℝ) ≤ (DStar : ℝ) := Nat.cast_nonneg DStar
+          linarith only [hs_ge_N₂, ht_le_t2, hD_nn]
+        exact_mod_cast hr
+      have hN₃_r : (16 * ((t + 1 : ℕ) : ℝ) ^ 2 + 8 * ((t + 1 : ℕ) : ℝ)) / ε_s ≤ (n : ℝ) :=
+        hN₃_ge.trans (Nat.cast_le.mpr hN₃)
+      have hε_n : 16 * ((t + 1 : ℕ) : ℝ) ^ 2 + 8 * ((t + 1 : ℕ) : ℝ) ≤ ε_s * (n : ℝ) := by
+        have := mul_le_mul_of_nonneg_left hN₃_r hε_s.le
+        rwa [mul_div_cancel₀ _ hε_s.ne'] at this
+      have hs_lb_t : (((t + 1 : ℕ) : ℝ) + ε_s) * (n : ℝ) ≤ (s_vars n : ℝ) := by
+        rwa [← hc_s_def]
+      exact regime_b_gap hε_s hn4 ht1 hs_lb_t h2t_le hε_n hR_lt
+    exact flattening_recovery_of_gap hs_m ht_D hR_lt hgap
+
+/-- **Theorem 5.3(2) Asymptotic Key-Recovery Parameter Regimes** (`cryptanalysis.tex:81`,
+`intro.tex:47` / Informal Theorem 2(iii)):
+Formalizes all three odd-`d*` (`d* = 2 r₀ + 1`) parameter regimes in which partial-derivative
+right-kernel projection (`flatteningRecover`) satisfies `R_s(t) < choose(s, t)`, runs in
+dimension `choose(s, D* - t) ≤ M(D*, m)`, and recovers *every* secret `s ∈ 𝔽₂^n` with probability
+`≥ 1 - 2^{-Ω(n)}` for all sufficiently large `n`. -/
+theorem thm_flattening_regimes :
+    (∀ (r₀ h_mask : ℕ), 4 ≤ h_mask →
+       ∀ (L_sum s_vars m : ℕ → ℕ) {c_s : ℝ}, 0 < c_s →
+       (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀, (L_sum n : ℝ) ≤ (n : ℝ) ^ ε) →
+       (∀ n : ℕ, c_s * (n : ℝ) ≤ (s_vars n : ℝ) ∧ s_vars n ≤ m n) →
+       let dStar := 2 * r₀ + 1
+       let DStar := h_mask * dStar
+       let t := DStar / 2 - 1
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+           flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t < (s_vars n).choose t ∧
+           (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+           ∀ s : Fin n → F2,
+             1 - (2 : ℝ) ^ (-(1 : ℝ) * (n : ℝ)) ≤
+               ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                 (ERM dStar (m n) h_mask (L_sum n))).prob
+                 (fun UE =>
+                   let Y : RM DStar (m n) :=
+                     ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                      BoolPoly.isDegLe_add
+                        (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                          BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                        UE.2.2⟩
+                   flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s)) ∧
+    (∀ (r₀ h_mask L_sum s_vars m : ℕ → ℕ)
+       {c_h1 c_h2 C_D C_L c_s : ℝ},
+       0 < c_h1 → c_h1 ≤ c_h2 → 0 < C_D → 0 ≤ C_L → 0 < c_s →
+       (∃ n_init : ℕ, ∀ n ≥ n_init,
+         c_h1 * Real.logb 2 (Real.logb 2 (n : ℝ)) ≤ (h_mask n : ℝ) ∧
+         (h_mask n : ℝ) ≤ c_h2 * Real.logb 2 (Real.logb 2 (n : ℝ)) ∧
+         ((h_mask n * (2 * r₀ n + 1) : ℕ) : ℝ) ≤ C_D * Real.logb 2 (n : ℝ) ∧
+         (L_sum n : ℝ) ≤ (Real.logb 2 (n : ℝ)) ^ C_L ∧
+         c_s * (n : ℝ) ≤ (s_vars n : ℝ) ∧ s_vars n ≤ m n) →
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         let dStar := 2 * r₀ n + 1
+         let DStar := h_mask n * dStar
+         let t := DStar / 2 - 1
+         ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+           flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t < (s_vars n).choose t ∧
+           (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+           ∀ s : Fin n → F2,
+             1 - (2 : ℝ) ^ (-(1 : ℝ) * (n : ℝ)) ≤
+               ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                 (ERM dStar (m n) (h_mask n) (L_sum n))).prob
+                 (fun UE =>
+                   let Y : RM DStar (m n) :=
+                     ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                      BoolPoly.isDegLe_add
+                        (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                          BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                        UE.2.2⟩
+                   flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s)) ∧
+    (∀ (r₀ : ℕ) (L_sum s_vars m : ℕ → ℕ) {ε_s : ℝ}, 0 < ε_s →
+       (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀, (L_sum n : ℝ) ≤ (n : ℝ) ^ ε) →
+       (∀ n : ℕ, ((3 * ((2 * r₀ + 1 : ℕ) : ℝ) + 1) / 2 + ε_s) * (n : ℝ) ≤ (s_vars n : ℝ) ∧
+         s_vars n ≤ m n) →
+       let dStar := 2 * r₀ + 1
+       let DStar := 3 * dStar
+       let t := DStar / 2
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+           flatteningRankBound (s_vars n) dStar 3 (L_sum n) t < (s_vars n).choose t ∧
+           (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+           ∀ s : Fin n → F2,
+             1 - (2 : ℝ) ^ (-(ε_s / 4) * (n : ℝ)) ≤
+               ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                 (ERM dStar (m n) 3 (L_sum n))).prob
+                 (fun UE =>
+                   let Y : RM DStar (m n) :=
+                     ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                      BoolPoly.isDegLe_add
+                        (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                          BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                        UE.2.2⟩
+                   flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s)) :=
+  ⟨fun r₀ h_mask hh L_sum s_vars m {_} hc_s => thm_flattening_regime_a1 r₀ h_mask hh L_sum s_vars m hc_s,
+   fun r₀ h_mask L_sum s_vars m {_ _ _ _ _} => thm_flattening_regime_a2 r₀ h_mask L_sum s_vars m,
+   fun r₀ L_sum s_vars m {_} hε_s => thm_flattening_regime_b r₀ L_sum s_vars m hε_s⟩
+
+/-! ### 3. Section 5.3: Divided-Power Attack Parameter Regime (`cryptanalysis.tex:122, 136`, `intro.tex:47`) -/
+
+private lemma two_pow_mul_one_sub_inv_pow_le (q N_mon n : ℕ) :
+    ((2 : ℝ) ^ N_mon) * ((1 - (((2 : ℝ) ^ q)⁻¹)) ^ (2 ^ q * (N_mon + n))) ≤
+      (2 : ℝ) ^ (-(n : ℝ)) := by
+  have h1_sub_exp : (1 - (((2 : ℝ) ^ q)⁻¹)) ^ (2 ^ q * (N_mon + n)) ≤
+      (2 : ℝ) ^ (-(N_mon + n : ℝ)) := by
+    have hx_le : 1 - (((2 : ℝ) ^ q)⁻¹) ≤ Real.exp (-(((2 : ℝ) ^ q)⁻¹)) := by
+      linarith [Real.add_one_le_exp (-(((2 : ℝ) ^ q)⁻¹))]
+    have hnn : 0 ≤ 1 - (((2 : ℝ) ^ q)⁻¹) := by
+      have h1 : (1 : ℝ) ≤ (2 : ℝ) ^ q := one_le_pow₀ (by norm_num)
+      have h2 : (((2 : ℝ) ^ q)⁻¹) ≤ 1 := inv_le_one_of_one_le₀ h1
+      linarith [h2]
+    have hexp_S0 : (Real.exp (-(((2 : ℝ) ^ q)⁻¹))) ^ (2 ^ q * (N_mon + n)) =
+        Real.exp (-(N_mon + n : ℝ)) := by
+      rw [← Real.exp_nat_mul]
+      congr 1
+      push_cast
+      have h2q_ne : (2 : ℝ) ^ q ≠ 0 := by positivity
+      field_simp [h2q_ne]
+    have hexp_le_2 : Real.exp (-(N_mon + n : ℝ)) ≤ (2 : ℝ) ^ (-(N_mon + n : ℝ)) := by
+      rw [Real.rpow_def_of_pos (by norm_num : (0 : ℝ) < 2)]
+      apply Real.exp_le_exp.mpr
+      have hlog2_le1 : Real.log 2 ≤ 1 := by
+        have h := Real.add_one_le_exp (1 : ℝ)
+        have hle := Real.log_le_log (by norm_num) (show (2 : ℝ) ≤ Real.exp 1 by linarith [h])
+        rwa [Real.log_exp] at hle
+      have hsum_nn : 0 ≤ (N_mon : ℝ) + (n : ℝ) := by positivity
+      have hmul := mul_le_mul_of_nonneg_right hlog2_le1 hsum_nn
+      linarith [hmul]
+    exact ((pow_le_pow_left₀ hnn hx_le _).trans (le_of_eq hexp_S0)).trans hexp_le_2
+  calc
+    ((2 : ℝ) ^ N_mon) * ((1 - (((2 : ℝ) ^ q)⁻¹)) ^ (2 ^ q * (N_mon + n)))
+      ≤ ((2 : ℝ) ^ (N_mon : ℝ)) * (2 : ℝ) ^ (-(N_mon + n : ℝ)) := by
+        rw [Real.rpow_natCast]
+        exact mul_le_mul_of_nonneg_left h1_sub_exp (by positivity)
+    _ = (2 : ℝ) ^ (-(n : ℝ)) := by
+        rw [← Real.rpow_add (by norm_num)]; congr 1; ring
+
+/-- **Theorem 5.4(1) Asymptotic Divided-Power Attack Regime** (`cryptanalysis.tex:122, 136`,
+`intro.tex:47` / Informal Theorem 2(iii)):
+Whenever `1 ≤ dStar n`, `2 ≤ h_mask n`, `1 ≤ L_sum n`,
+`L_sum n ≤ min(DStar n / 3, c₀ log₂(m n / DStar n))` (`c₀ > 0`, `DStar n = h_mask n * dStar n`),
+`m n ≥ c_m n` (`c_m > 0`), and `DStar n = n^{o(1)}`, for all sufficiently large `n` at
+`q n = L_sum n + 1`, `N_mon n = ∑_{k=1}^{min(q n, n)} choose(n, k)`, and
+`S₀ n = 2^{q n} (N_mon n + n)`:
+1. `(q n) * (DStar n) ≤ m n` and the greedy subset-selection capacity bound
+   `2 S₀ choose(q D*, D*) + q D* choose(m, D* - 1) ≤ choose(m, D*)` holds;
+2. `divPowerDistinguisher` achieves single-column `DPRMLPN_{n, 1}` distinguishing advantage
+   `≥ 1 - 2^{-n}`;
+3. Both `N_mon n ≤ M(DStar n, m n)` and `2^{q n * DStar n} ≤ M(DStar n, m n)^{⌈c₀⌉ + 2}`,
+   certifying `poly(M(D*, m))` equation count, monomial dimension, and per-equation size. -/
+theorem thm_pfaffian_regime
+    (dStar h_mask L_sum m : ℕ → ℕ)
+    {c₀ c_m : ℝ} (_hc₀ : 0 < c₀) (hc_m : 0 < c_m)
+    (hparams : ∀ n, 1 ≤ dStar n ∧ 2 ≤ h_mask n ∧ 1 ≤ L_sum n ∧
+      L_sum n ≤ (h_mask n * dStar n) / 3 ∧
+      (L_sum n : ℝ) ≤ c₀ * Real.logb 2 ((m n : ℝ) / ((h_mask n * dStar n : ℕ) : ℝ)) ∧
+      c_m * (n : ℝ) ≤ (m n : ℝ))
+    (hD_o : ∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀,
+      ((h_mask n * dStar n : ℕ) : ℝ) ≤ (n : ℝ) ^ ε) :
+    ∃ n₀ : ℕ, ∀ n ≥ n₀,
+      let DStar := h_mask n * dStar n
+      let q := L_sum n + 1
+      let N_mon := ∑ k ∈ Finset.Icc 1 (min q n), n.choose k
+      let S₀ := 2 ^ q * (N_mon + n)
+      q * DStar ≤ m n ∧
+      2 * S₀ * (q * DStar).choose DStar + q * DStar * (m n).choose (DStar - 1) ≤
+        (m n).choose DStar ∧
+      N_mon ≤ rmDim DStar (m n) ∧
+      2 ^ (q * DStar) ≤ (rmDim DStar (m n)) ^ (Nat.ceil c₀ + 2) ∧
+      ∃ K : Fin S₀ → {S : Finset (Fin (m n)) // S.card = q * DStar},
+        1 - (2 : ℝ) ^ (-(n : ℝ)) ≤
+          FinDist.adv
+            (DPRMLPNReal n 1 (fun _ : Fin 1 => m n) (dStar n) (h_mask n) (L_sum n))
+            (DPRMLPNUnif n 1 (fun _ : Fin 1 => m n) (dStar n) (h_mask n))
+            (divPowerDistinguisher (L_sum := L_sum n) n K).acc := by
+  obtain ⟨n_D, hn_D⟩ := hD_o (1 / 12 : ℝ) (by norm_num)
+  obtain ⟨N₁, hN₁_ge⟩ : ∃ N₁ : ℕ, ((16 / c_m) ^ (18 : ℕ)) ≤ (N₁ : ℝ) :=
+    ⟨Nat.ceil _, Nat.le_ceil _⟩
+  obtain ⟨N₂, hN₂_ge⟩ : ∃ N₂ : ℕ, ((8 / c_m) ^ (2 : ℕ)) ≤ (N₂ : ℝ) :=
+    ⟨Nat.ceil _, Nat.le_ceil _⟩
+  refine ⟨max (max 16 n_D) (max N₁ N₂), fun n hn => ?_⟩
+  have hn16 : 16 ≤ n := (le_max_left 16 n_D).trans ((le_max_left _ _).trans hn)
+  have hD_12 : ((h_mask n * dStar n : ℕ) : ℝ) ≤ (n : ℝ) ^ (1 / 12 : ℝ) :=
+    hn_D n ((le_max_right 16 n_D).trans ((le_max_left _ _).trans hn))
+  have hN₁ : N₁ ≤ n := (le_max_left N₁ N₂).trans ((le_max_right _ _).trans hn)
+  have hN₂ : N₂ ≤ n := (le_max_right N₁ N₂).trans ((le_max_right _ _).trans hn)
+  obtain ⟨hd, hh, hL1, hL_div3, hL_log, hm_lb⟩ := hparams n
+  let DStar := h_mask n * dStar n
+  let q := L_sum n + 1
+  have hNmon_le_raw : (∑ k ∈ Finset.Icc 1 (min q n), n.choose k) ≤ q * n ^ q := by
+    calc
+      (∑ k ∈ Finset.Icc 1 (min q n), n.choose k)
+        ≤ ∑ _k ∈ Finset.Icc 1 (min q n), n ^ q := by
+          refine Finset.sum_le_sum fun k hk => ?_
+          have hk_le_q : k ≤ q := (Finset.mem_Icc.mp hk).2.trans (Nat.min_le_left q n)
+          exact (choose_le_pow k n).trans (Nat.pow_le_pow_right (by omega) hk_le_q)
+      _ = (Finset.Icc 1 (min q n)).card * n ^ q := by simp
+      _ ≤ q * n ^ q := by
+          rw [Nat.card_Icc]
+          exact Nat.mul_le_mul_right _ (by omega)
+  dsimp only []
+  generalize hN_def : (∑ k ∈ Finset.Icc 1 (min q n), n.choose k) = N_mon at hNmon_le_raw ⊢
+  let S₀ := 2 ^ q * (N_mon + n)
+  have hNmon_le : N_mon ≤ q * n ^ q := hNmon_le_raw
+  have hD_ge3 : 3 ≤ DStar := by dsimp [DStar]; omega
+  have hq_le_23D : (q : ℝ) ≤ (2 / 3 : ℝ) * (DStar : ℝ) := by
+    have hq_nat : 3 * q ≤ 2 * DStar := by dsimp [q, DStar]; omega
+    have hr : (3 : ℝ) * (q : ℝ) ≤ 2 * (DStar : ℝ) := by exact_mod_cast hq_nat
+    linarith
+  have hq_le_D : q ≤ DStar := by dsimp [q, DStar]; omega
+  -- First show `4 * q * DStar ^ 2 + DStar ≤ m n`, hence `q * DStar ≤ m n` and `DStar ≤ m n`:
+  have h4qD2_le_m : 4 * q * DStar ^ 2 + DStar ≤ m n := by
+    have hD3_le : ((DStar : ℝ) ^ (3 : ℕ)) ≤ (n : ℝ) ^ (1 / 4 : ℝ) := by
+      calc
+        ((DStar : ℝ) ^ (3 : ℕ)) ≤ ((n : ℝ) ^ (1 / 12 : ℝ)) ^ (3 : ℕ) :=
+          pow_le_pow_left₀ (Nat.cast_nonneg _) hD_12 3
+        _ = (n : ℝ) ^ (1 / 4 : ℝ) := by
+          rw [← Real.rpow_natCast, ← Real.rpow_mul (by positivity)]; norm_num
+    have hn_half_ge : 8 / c_m ≤ (n : ℝ) ^ (1 / 2 : ℝ) := by
+      have h1 : (8 / c_m) ^ (2 : ℕ) ≤ (n : ℝ) := hN₂_ge.trans (Nat.cast_le.mpr hN₂)
+      have hnr : ((n : ℝ) ^ (1 / 2 : ℝ)) ^ (2 : ℕ) = (n : ℝ) := by
+        rw [← Real.rpow_natCast, ← Real.rpow_mul (by positivity)]; norm_num
+      rw [← hnr] at h1
+      nlinarith [h1, show 0 ≤ 8 / c_m by positivity,
+        Real.rpow_nonneg (Nat.cast_nonneg (α := ℝ) n) (1 / 2 : ℝ)]
+    have hn14_le_n12 : (n : ℝ) ^ (1 / 4 : ℝ) ≤ (n : ℝ) ^ (1 / 2 : ℝ) :=
+      Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast (show 1 ≤ n by omega)) (by norm_num)
+    have hpoly_r : ((4 * q * DStar ^ 2 + DStar : ℕ) : ℝ) ≤ (m n : ℝ) := by
+      have h1 : ((4 * q * DStar ^ 2 + DStar : ℕ) : ℝ) ≤ 8 * ((DStar : ℝ) ^ (3 : ℕ)) := by
+        have hqr : (q : ℝ) ≤ (DStar : ℝ) := by exact_mod_cast hq_le_D
+        have hDr : (3 : ℝ) ≤ (DStar : ℝ) := by exact_mod_cast hD_ge3
+        push_cast; nlinarith
+      calc
+        ((4 * q * DStar ^ 2 + DStar : ℕ) : ℝ) ≤ 8 * ((DStar : ℝ) ^ (3 : ℕ)) := h1
+        _ ≤ 8 * (n : ℝ) ^ (1 / 4 : ℝ) := mul_le_mul_of_nonneg_left hD3_le (by norm_num)
+        _ ≤ 8 * (n : ℝ) ^ (1 / 2 : ℝ) := mul_le_mul_of_nonneg_left hn14_le_n12 (by norm_num)
+        _ ≤ (c_m * (n : ℝ) ^ (1 / 2 : ℝ)) * (n : ℝ) ^ (1 / 2 : ℝ) := by
+            have := mul_le_mul_of_nonneg_right hn_half_ge
+              (by positivity : (0 : ℝ) ≤ c_m * (n : ℝ) ^ (1 / 2 : ℝ))
+            have hs : (8 / c_m) * (c_m * (n : ℝ) ^ (1 / 2 : ℝ)) = 8 * (n : ℝ) ^ (1 / 2 : ℝ) := by
+              field_simp [hc_m.ne']
+            linarith
+        _ = c_m * (n : ℝ) := by
+            rw [mul_assoc, ← Real.rpow_add (by positivity)]; norm_num
+        _ ≤ (m n : ℝ) := hm_lb
+    exact_mod_cast hpoly_r
+  have hqD_le_m : q * DStar ≤ m n := by
+    have h1 : 1 * (q * DStar) ≤ (4 * DStar) * (q * DStar) :=
+      Nat.mul_le_mul_right _ (by omega)
+    have h2 : (4 * DStar) * (q * DStar) = 4 * q * DStar ^ 2 := by ring
+    omega
+  have hD_le_m : DStar ≤ m n := by
+    have : 1 * DStar ≤ q * DStar := Nat.mul_le_mul_right _ (by dsimp [q]; omega)
+    omega
+  -- Second term of capacity bound: `2 * (q * DStar * (m n).choose (DStar - 1)) ≤ (m n).choose DStar`:
+  have hcap_second : 2 * (q * DStar * (m n).choose (DStar - 1)) ≤ (m n).choose DStar := by
+    have hsucc := Nat.choose_succ_right_eq (m n) (DStar - 1)
+    have hsub1 : DStar - 1 + 1 = DStar := by omega
+    rw [hsub1] at hsucc
+    -- `(m n).choose DStar * DStar = (m n).choose (DStar - 1) * (m n - (DStar - 1))`:
+    have hmul : 2 * (q * DStar * (m n).choose (DStar - 1)) * DStar ≤
+        (m n).choose DStar * DStar := by
+      rw [hsucc]
+      have : 2 * q * DStar ^ 2 ≤ m n - (DStar - 1) := by
+        have h24 : 2 * q * DStar ^ 2 ≤ 4 * q * DStar ^ 2 := by nlinarith
+        omega
+      calc
+        2 * (q * DStar * (m n).choose (DStar - 1)) * DStar
+          = (m n).choose (DStar - 1) * (2 * q * DStar ^ 2) := by ring
+        _ ≤ (m n).choose (DStar - 1) * (m n - (DStar - 1)) := Nat.mul_le_mul_left _ this
+    exact Nat.le_of_mul_le_mul_right hmul (by omega)
+  -- First term of capacity bound: `4 * S₀ * (q * DStar).choose DStar ≤ (m n).choose DStar`:
+  have hcap_first : 4 * S₀ * (q * DStar).choose DStar ≤ (m n).choose DStar := by
+    suffices hr : ((4 * S₀ * (q * DStar).choose DStar : ℕ) : ℝ) ≤ (((m n).choose DStar : ℕ) : ℝ) by
+      exact_mod_cast hr
+    refine le_trans ?_ (div_pow_le_choose (by omega) hD_le_m)
+    -- Bound LHS by `((8 : ℝ) ^ DStar) * (n : ℝ) ^ ((31 / 36 : ℝ) * (DStar : ℝ))` and RHS by `(c_m * (n : ℝ) ^ (11 / 12 : ℝ)) ^ DStar`:
+    have hS0_le : (S₀ : ℝ) ≤ 2 * (2 : ℝ) ^ DStar * (DStar : ℝ) * (n : ℝ) ^ (q : ℝ) := by
+      have hn_le_nq : n ≤ q * n ^ q := by
+        calc
+          n = 1 * n ^ 1 := by simp
+          _ ≤ q * n ^ q := Nat.mul_le_mul (by dsimp [q]; omega)
+              (Nat.pow_le_pow_right (by omega) (by dsimp [q]; omega))
+      have hS0_nat : S₀ ≤ 2 * 2 ^ DStar * DStar * n ^ q := by
+        dsimp [S₀]
+        have h1 : N_mon + n ≤ 2 * DStar * n ^ q := by
+          have hqD : q * n ^ q ≤ DStar * n ^ q := Nat.mul_le_mul_right _ hq_le_D
+          nlinarith
+        calc
+          2 ^ q * (N_mon + n) ≤ 2 ^ DStar * (2 * DStar * n ^ q) :=
+            Nat.mul_le_mul (Nat.pow_le_pow_right (by decide) hq_le_D) h1
+          _ = 2 * 2 ^ DStar * DStar * n ^ q := by ring
+      rw [Real.rpow_natCast]
+      exact_mod_cast hS0_nat
+    have hchoose_qD : (((q * DStar).choose DStar : ℕ) : ℝ) ≤ (n : ℝ) ^ ((1 / 6 : ℝ) * (DStar : ℝ)) := by
+      have hnat : (q * DStar).choose DStar ≤ (DStar ^ 2) ^ DStar := by
+        calc
+          (q * DStar).choose DStar ≤ (q * DStar) ^ DStar := choose_le_pow DStar (q * DStar)
+          _ ≤ (DStar * DStar) ^ DStar :=
+            Nat.pow_le_pow_left (Nat.mul_le_mul_right _ hq_le_D) DStar
+          _ = (DStar ^ 2) ^ DStar := by rw [sq]
+      calc
+        (((q * DStar).choose DStar : ℕ) : ℝ) ≤ (((DStar ^ 2) ^ DStar : ℕ) : ℝ) :=
+          by exact_mod_cast hnat
+        _ = ((DStar : ℝ) ^ (2 : ℕ)) ^ (DStar : ℕ) := by push_cast; rfl
+        _ ≤ (((n : ℝ) ^ (1 / 12 : ℝ)) ^ (2 : ℕ)) ^ (DStar : ℕ) :=
+          pow_le_pow_left₀ (by positivity) (pow_le_pow_left₀ (Nat.cast_nonneg _) hD_12 2) DStar
+        _ = (n : ℝ) ^ ((1 / 6 : ℝ) * (DStar : ℝ)) := by
+          rw [← Real.rpow_natCast ((n : ℝ) ^ (1 / 12 : ℝ)) 2, ← Real.rpow_mul (by positivity),
+              ← Real.rpow_natCast, ← Real.rpow_mul (by positivity)]
+          congr 1; push_cast; ring
+    have hlhs_r : ((4 * S₀ * (q * DStar).choose DStar : ℕ) : ℝ) ≤
+        ((8 : ℝ) * (n : ℝ) ^ (31 / 36 : ℝ)) ^ DStar := by
+      have h8_le : (8 : ℝ) * (2 : ℝ) ^ DStar ≤ (8 : ℝ) ^ DStar := by
+        have h3 : 3 ≤ DStar := hD_ge3
+        obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_le h3
+        rw [hk]
+        calc
+          (8 : ℝ) * (2 : ℝ) ^ (3 + k) = 64 * (2 : ℝ) ^ k := by rw [pow_add]; ring
+          _ ≤ 512 * (8 : ℝ) ^ k :=
+            mul_le_mul (by norm_num) (pow_le_pow_left₀ (by norm_num) (by norm_num) k)
+              (by positivity) (by positivity)
+          _ = (8 : ℝ) ^ (3 + k) := by rw [pow_add]; norm_num
+      have hexp_n : (DStar : ℝ) * (n : ℝ) ^ (q : ℝ) * (n : ℝ) ^ ((1 / 6 : ℝ) * (DStar : ℝ)) ≤
+          (n : ℝ) ^ ((31 / 36 : ℝ) * (DStar : ℝ)) := by
+        calc
+          (DStar : ℝ) * (n : ℝ) ^ (q : ℝ) * (n : ℝ) ^ ((1 / 6 : ℝ) * (DStar : ℝ))
+            ≤ (n : ℝ) ^ (1 / 12 : ℝ) * (n : ℝ) ^ ((2 / 3 : ℝ) * (DStar : ℝ)) *
+                (n : ℝ) ^ ((1 / 6 : ℝ) * (DStar : ℝ)) := by
+              have hnq : (n : ℝ) ^ (q : ℝ) ≤ (n : ℝ) ^ ((2 / 3 : ℝ) * (DStar : ℝ)) :=
+                Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast (show 1 ≤ n by omega)) hq_le_23D
+              have p1 := mul_le_mul hD_12 hnq (by positivity) (by positivity)
+              exact mul_le_mul_of_nonneg_right p1 (by positivity)
+          _ = (n : ℝ) ^ ((1 / 12 : ℝ) + (2 / 3 : ℝ) * (DStar : ℝ) + (1 / 6 : ℝ) * (DStar : ℝ)) := by
+              rw [← Real.rpow_add (by positivity), ← Real.rpow_add (by positivity)]
+          _ ≤ (n : ℝ) ^ ((31 / 36 : ℝ) * (DStar : ℝ)) := by
+              apply Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast (show 1 ≤ n by omega))
+              have : (3 : ℝ) ≤ (DStar : ℝ) := by exact_mod_cast hD_ge3
+              linarith
+      calc
+        ((4 * S₀ * (q * DStar).choose DStar : ℕ) : ℝ)
+          = 4 * (S₀ : ℝ) * (((q * DStar).choose DStar : ℕ) : ℝ) := by push_cast; ring
+        _ ≤ 4 * (2 * (2 : ℝ) ^ DStar * (DStar : ℝ) * (n : ℝ) ^ (q : ℝ)) *
+              (n : ℝ) ^ ((1 / 6 : ℝ) * (DStar : ℝ)) := by
+            have p1 := mul_le_mul_of_nonneg_left hS0_le (by norm_num : (0 : ℝ) ≤ 4)
+            exact mul_le_mul p1 hchoose_qD (Nat.cast_nonneg _) (by positivity)
+        _ = (8 * (2 : ℝ) ^ DStar) *
+              ((DStar : ℝ) * (n : ℝ) ^ (q : ℝ) * (n : ℝ) ^ ((1 / 6 : ℝ) * (DStar : ℝ))) := by ring
+        _ ≤ ((8 : ℝ) ^ DStar) * ((n : ℝ) ^ ((31 / 36 : ℝ) * (DStar : ℝ))) :=
+            mul_le_mul h8_le hexp_n (by positivity) (by positivity)
+        _ = ((8 : ℝ) * (n : ℝ) ^ (31 / 36 : ℝ)) ^ DStar := by
+            rw [mul_pow, ← Real.rpow_natCast ((n : ℝ) ^ (31 / 36 : ℝ)) DStar,
+                ← Real.rpow_mul (by positivity)]
+    refine hlhs_r.trans ?_
+    apply pow_le_pow_left₀ (by positivity)
+    -- Show `8 * (n : ℝ) ^ (31 / 36) ≤ (m n : ℝ) / (DStar : ℝ)`:
+    have hD_pos : (0 : ℝ) < (DStar : ℝ) := by positivity
+    rw [le_div_iff₀ hD_pos]
+    have hn18 : 16 / c_m ≤ (n : ℝ) ^ (1 / 18 : ℝ) := by
+      have h1 : (16 / c_m) ^ (18 : ℕ) ≤ (n : ℝ) := hN₁_ge.trans (Nat.cast_le.mpr hN₁)
+      have hnr : ((n : ℝ) ^ (1 / 18 : ℝ)) ^ (18 : ℕ) = (n : ℝ) := by
+        rw [← Real.rpow_natCast, ← Real.rpow_mul (by positivity)]; norm_num
+      rw [← hnr] at h1
+      by_contra hlt
+      push Not at hlt
+      have hp := pow_lt_pow_left₀ hlt (Real.rpow_nonneg (Nat.cast_nonneg (α := ℝ) n) _) (by decide : 18 ≠ 0)
+      linarith
+    calc
+      8 * (n : ℝ) ^ (31 / 36 : ℝ) * (DStar : ℝ)
+        ≤ 8 * (n : ℝ) ^ (31 / 36 : ℝ) * (n : ℝ) ^ (1 / 12 : ℝ) :=
+          mul_le_mul_of_nonneg_left hD_12 (by positivity)
+      _ = 8 * (n : ℝ) ^ (17 / 18 : ℝ) := by
+          rw [mul_assoc, ← Real.rpow_add (by positivity)]; norm_num
+      _ ≤ (c_m * (n : ℝ) ^ (1 / 18 : ℝ)) * (n : ℝ) ^ (17 / 18 : ℝ) := by
+          have := mul_le_mul_of_nonneg_right hn18
+            (by positivity : (0 : ℝ) ≤ c_m * (n : ℝ) ^ (17 / 18 : ℝ))
+          have hs : (16 / c_m) * (c_m * (n : ℝ) ^ (17 / 18 : ℝ)) = 16 * (n : ℝ) ^ (17 / 18 : ℝ) := by
+            field_simp [hc_m.ne']
+          have hpos17 : (0 : ℝ) ≤ (n : ℝ) ^ (17 / 18 : ℝ) := by positivity
+          linarith
+      _ = c_m * (n : ℝ) := by
+          rw [mul_assoc, ← Real.rpow_add (by positivity)]; norm_num
+      _ ≤ (m n : ℝ) := hm_lb
+  have hcap_tot : 2 * S₀ * (q * DStar).choose DStar + q * DStar * (m n).choose (DStar - 1) ≤
+      (m n).choose DStar := by
+    have h2mul : 2 * (2 * S₀ * (q * DStar).choose DStar + q * DStar * (m n).choose (DStar - 1)) ≤
+        2 * (m n).choose DStar := by
+      calc
+        2 * (2 * S₀ * (q * DStar).choose DStar + q * DStar * (m n).choose (DStar - 1))
+          = 4 * S₀ * (q * DStar).choose DStar + 2 * (q * DStar * (m n).choose (DStar - 1)) := by ring
+        _ ≤ (m n).choose DStar + (m n).choose DStar := Nat.add_le_add hcap_first hcap_second
+        _ = 2 * (m n).choose DStar := by ring
+    exact Nat.le_of_mul_le_mul_left h2mul (by decide)
+  have hchoose_le_M : (m n).choose DStar ≤ rmDim DStar (m n) :=
+    choose_le_rmDim le_rfl le_rfl
+  have hNmon_le_M : N_mon ≤ rmDim DStar (m n) := by
+    have h1 : N_mon ≤ S₀ := by
+      dsimp [S₀]
+      calc N_mon ≤ N_mon + n := Nat.le_add_right _ _
+        _ = 1 * (N_mon + n) := (one_mul _).symm
+        _ ≤ 2 ^ q * (N_mon + n) := Nat.mul_le_mul_right _ (Nat.one_le_pow q 2 (by decide))
+    have h2 : 1 ≤ (q * DStar).choose DStar :=
+      Nat.choose_pos (Nat.le_mul_of_pos_left _ (by dsimp [q]; omega))
+    have h3 : S₀ ≤ 4 * S₀ * (q * DStar).choose DStar := by
+      calc S₀ = S₀ * 1 := (mul_one _).symm
+        _ ≤ (4 * S₀) * (q * DStar).choose DStar := Nat.mul_le_mul (by omega) h2
+    exact (h1.trans (h3.trans hcap_first)).trans hchoose_le_M
+  have h2qD_le_M : 2 ^ (q * DStar) ≤ (rmDim DStar (m n)) ^ (Nat.ceil c₀ + 2) := by
+    -- From `q = L_sum n + 1 ≤ c₀ * log₂(m / D*) + 1` and `m / D* ≥ 4` (since `4 * q * D*^2 + D* ≤ m`):
+    have hm_div_D_ge2 : (2 : ℝ) ≤ (m n : ℝ) / (DStar : ℝ) := by
+      rw [le_div_iff₀ (by positivity : (0 : ℝ) < (DStar : ℝ))]
+      have h2D : 2 * DStar ≤ m n := by
+        have : 2 * DStar ≤ 4 * (1 * DStar) * DStar := by
+          have : 1 ≤ DStar := by omega
+          nlinarith [this]
+        have : 1 * DStar ≤ q * DStar := Nat.mul_le_mul_right _ (by dsimp [q]; omega)
+        have hq2 : 2 * DStar ≤ 4 * q * DStar ^ 2 := by
+          calc 2 * DStar = 2 * 1 * 1 * DStar := by ring
+            _ ≤ 4 * q * DStar * DStar :=
+                Nat.mul_le_mul_right DStar
+                  (Nat.mul_le_mul (Nat.mul_le_mul (by decide) (by dsimp [q]; omega)) (by omega))
+            _ = 4 * q * DStar ^ 2 := by ring
+        omega
+      exact_mod_cast h2D
+    have hlog_ge1 : (1 : ℝ) ≤ Real.logb 2 ((m n : ℝ) / (DStar : ℝ)) := by
+      calc
+        (1 : ℝ) = Real.logb 2 2 := (Real.logb_self_eq_one (by norm_num)).symm
+        _ ≤ Real.logb 2 ((m n : ℝ) / (DStar : ℝ)) :=
+          Real.logb_le_logb_of_le (by norm_num) (by norm_num) hm_div_D_ge2
+    have hq_log : (q : ℝ) ≤ ((Nat.ceil c₀ + 2 : ℕ) : ℝ) * Real.logb 2 ((m n : ℝ) / (DStar : ℝ)) := by
+      have hc_ceil : c₀ ≤ (Nat.ceil c₀ : ℝ) := Nat.le_ceil c₀
+      have h1 : (L_sum n : ℝ) ≤ (Nat.ceil c₀ : ℝ) * Real.logb 2 ((m n : ℝ) / (DStar : ℝ)) :=
+        hL_log.trans (mul_le_mul_of_nonneg_right hc_ceil (by linarith [hlog_ge1]))
+      dsimp [q]; push_cast
+      linarith [h1, hlog_ge1]
+    have h2qD_r : ((2 ^ (q * DStar) : ℕ) : ℝ) ≤ (((rmDim DStar (m n)) ^ (Nat.ceil c₀ + 2) : ℕ) : ℝ) := by
+      calc
+        ((2 ^ (q * DStar) : ℕ) : ℝ) = (2 : ℝ) ^ ((q : ℝ) * (DStar : ℝ)) := by
+          rw [Nat.cast_pow, Nat.cast_ofNat, ← Real.rpow_natCast, Nat.cast_mul]
+        _ ≤ (2 : ℝ) ^ ((((Nat.ceil c₀ + 2 : ℕ) : ℝ) * Real.logb 2 ((m n : ℝ) / (DStar : ℝ))) * (DStar : ℝ)) :=
+          Real.rpow_le_rpow_of_exponent_le (by norm_num)
+            (mul_le_mul_of_nonneg_right hq_log (Nat.cast_nonneg _))
+        _ = ((((2 : ℝ) ^ Real.logb 2 ((m n : ℝ) / (DStar : ℝ))) ^ DStar)) ^ (Nat.ceil c₀ + 2) := by
+          rw [← Real.rpow_natCast _ DStar, ← Real.rpow_mul (by norm_num),
+              ← Real.rpow_natCast _ (Nat.ceil c₀ + 2), ← Real.rpow_mul (by norm_num)]
+          congr 1; ring
+        _ = (((m n : ℝ) / (DStar : ℝ)) ^ DStar) ^ (Nat.ceil c₀ + 2) := by
+          rw [Real.rpow_logb (by norm_num) (by norm_num) (by linarith [hm_div_D_ge2])]
+        _ ≤ ((rmDim DStar (m n) : ℝ)) ^ (Nat.ceil c₀ + 2) := by
+          refine pow_le_pow_left₀ (by positivity) ?_ _
+          exact (div_pow_le_choose (by omega) hD_le_m).trans (by exact_mod_cast hchoose_le_M)
+        _ = (((rmDim DStar (m n)) ^ (Nat.ceil c₀ + 2) : ℕ) : ℝ) := by push_cast; rfl
+    exact_mod_cast h2qD_r
+  -- Apply `thm_pfaffian_lpn` to get `K` and advantage `≥ 1 - 2^{-n}`:
+  obtain ⟨K, hK_adv⟩ := ((thm_pfaffian_lpn hd hh hL1 hD_le_m).2.2.2.1 n).2.2 S₀ hqD_le_m hcap_tot
+  change 1 - ((2 : ℝ) ^ (∑ k ∈ Finset.Icc 1 (min q n), n.choose k)) *
+      ((1 - (((2 : ℝ) ^ q)⁻¹)) ^ S₀) ≤ _ at hK_adv
+  rw [hN_def] at hK_adv
+  refine ⟨hqD_le_m, hcap_tot, hNmon_le_M, h2qD_le_M, K, ?_⟩
+  exact (sub_le_sub_left (two_pow_mul_one_sub_inv_pow_le q N_mon n) 1).trans hK_adv
+
+
 end RMCompactHE

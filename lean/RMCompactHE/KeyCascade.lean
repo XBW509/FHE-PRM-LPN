@@ -16,7 +16,7 @@
     reads under binary index encoding and at most `2^{2(h_maj + 1) + 1} n² (n + 1) q_rec`
     coefficient reads under two-block index encoding.
 -/
-import RMCompactHE.IndCpa
+import RMCompactHE.Security
 
 noncomputable section
 
@@ -1485,5 +1485,293 @@ theorem prop_key_cascade :
       intro i i₀ v
       rw [hF_eq j₀]
       exact hev i i₀ v
+
+
+open Filter
+
+/-! ### 1. Proposition 7.5(2) Logarithmic Query Instantiation (`KeyCascade.lean`, `security.tex:111`) -/
+
+private lemma bernoulli_one_sub_le_b5 {x : ℝ} (hx0 : 0 ≤ x) (hx1 : x ≤ 1) :
+    ∀ L : ℕ, 1 - (L : ℝ) * x ≤ (1 - x) ^ L
+  | 0 => by simp
+  | L + 1 => by
+      have ih := bernoulli_one_sub_le_b5 hx0 hx1 L
+      have h1x : 0 ≤ 1 - x := by linarith only [hx1]
+      have hmul := mul_le_mul_of_nonneg_right ih h1x
+      rw [pow_succ]
+      push_cast
+      have hsq : 0 ≤ (L : ℝ) * x ^ 2 := mul_nonneg (Nat.cast_nonneg L) (sq_nonneg x)
+      nlinarith only [hmul, hsq]
+
+private lemma ermRate_le_eighth_of_eight_mul_b5 {h_mask L_sum : ℕ}
+    (hh : 2 ≤ h_mask) (h8 : 8 * L_sum ≤ 2 ^ h_mask) :
+    ermRate h_mask L_sum ≤ 1 / 8 := by
+  unfold ermRate
+  let x : ℝ := 2 * ((1 / 2 : ℝ) ^ h_mask)
+  have hx0 : 0 ≤ x := by positivity
+  have hx1 : x ≤ 1 := by
+    dsimp [x]
+    have hpow : (1 / 2 : ℝ) ^ h_mask ≤ (1 / 2 : ℝ) ^ 2 :=
+      pow_le_pow_of_le_one (by norm_num) (by norm_num) hh
+    linarith only [hpow]
+  have hbern := bernoulli_one_sub_le_b5 hx0 hx1 L_sum
+  have hLx : (L_sum : ℝ) * x ≤ 1 / 4 := by
+    dsimp [x]
+    rw [one_div, inv_pow]
+    have h2h : (0 : ℝ) < (2 : ℝ) ^ h_mask := by positivity
+    have h8r : (8 : ℝ) * (L_sum : ℝ) ≤ (2 : ℝ) ^ h_mask := by exact_mod_cast h8
+    rw [show (L_sum : ℝ) * (2 * ((2 : ℝ) ^ h_mask)⁻¹) = (2 * (L_sum : ℝ)) / (2 : ℝ) ^ h_mask by ring]
+    rw [div_le_iff₀ h2h]
+    linarith only [h8r]
+  linarith only [hbern, hLx]
+
+private lemma key_cascade_exp_tail_le {a k_err q_rec : ℕ} {p γ C : ℝ}
+    (_ha : 1 ≤ a) (hγ : 0 < γ) (hγp : γ ≤ 1 / 2 - p)
+    (hC : (7 / 10 : ℝ) * ((k_err + 2 : ℕ) : ℝ) ≤ 2 * γ ^ 2 * C)
+    (hq : C * (a : ℝ) ≤ (q_rec : ℝ)) :
+    let n : ℕ := 2 ^ a
+    ((n * n : ℕ) : ℝ) * Real.exp (-2 * (1 / 2 - p) ^ 2 * (q_rec : ℝ)) ≤
+      ((n : ℝ)) ^ (-(k_err : ℝ)) := by
+  dsimp only
+  let n : ℕ := 2 ^ a
+  have hγ_sq : γ ^ 2 ≤ (1 / 2 - p) ^ 2 := pow_le_pow_left₀ hγ.le hγp 2
+  have hprod1 : 2 * γ ^ 2 * (C * (a : ℝ)) ≤ 2 * (1 / 2 - p) ^ 2 * (q_rec : ℝ) := by
+    calc
+      2 * γ ^ 2 * (C * (a : ℝ)) ≤ 2 * γ ^ 2 * (q_rec : ℝ) :=
+        mul_le_mul_of_nonneg_left hq (by positivity)
+      _ ≤ 2 * (1 / 2 - p) ^ 2 * (q_rec : ℝ) :=
+        mul_le_mul_of_nonneg_right
+          (mul_le_mul_of_nonneg_left hγ_sq (by norm_num)) (Nat.cast_nonneg _)
+  have hexp_le :
+      Real.exp (-2 * (1 / 2 - p) ^ 2 * (q_rec : ℝ)) ≤
+        (2 : ℝ) ^ (-(((k_err + 2 : ℕ) : ℝ) * (a : ℝ))) := by
+    have h1 : -2 * (1 / 2 - p) ^ 2 * (q_rec : ℝ) ≤ -(2 * γ ^ 2 * (C * (a : ℝ))) := by
+      linarith only [hprod1]
+    refine (Real.exp_le_exp.mpr h1).trans ?_
+    have hCa_nn : 0 ≤ 2 * γ ^ 2 * (C * (a : ℝ)) := by
+      have h2C : 0 ≤ 2 * γ ^ 2 * C := le_trans (by positivity) hC
+      have hmul := mul_le_mul_of_nonneg_left (Nat.cast_nonneg a) h2C
+      linarith only [hmul]
+    refine (exp_neg_le_two_rpow_ten_sevenths hCa_nn).trans ?_
+    refine Real.rpow_le_rpow_of_exponent_le (by norm_num) ?_
+    have hmul_a := mul_le_mul_of_nonneg_right hC (Nat.cast_nonneg a)
+    have h10 : ((k_err + 2 : ℕ) : ℝ) * (a : ℝ) ≤
+        (10 / 7 : ℝ) * (2 * γ ^ 2 * (C * (a : ℝ))) := by
+      linarith only [hmul_a]
+    linarith only [h10]
+  have hnn_eq : ((n * n : ℕ) : ℝ) = (2 : ℝ) ^ (2 * (a : ℝ)) := by
+    dsimp [n]
+    rw [← pow_add, Nat.cast_pow, Nat.cast_ofNat, ← Real.rpow_natCast]
+    congr 2; push_cast; ring
+  have hnrpow : ((n : ℝ)) ^ (-(k_err : ℝ)) = (2 : ℝ) ^ (-(k_err : ℝ) * (a : ℝ)) := by
+    dsimp [n]
+    rw [Nat.cast_pow, Nat.cast_ofNat, ← Real.rpow_natCast (2 : ℝ) a,
+      ← Real.rpow_mul (by norm_num)]
+    congr 1; ring
+  rw [hnn_eq, hnrpow]
+  calc
+    (2 : ℝ) ^ (2 * (a : ℝ)) * Real.exp (-2 * (1 / 2 - p) ^ 2 * (q_rec : ℝ))
+      ≤ (2 : ℝ) ^ (2 * (a : ℝ)) * (2 : ℝ) ^ (-(((k_err + 2 : ℕ) : ℝ) * (a : ℝ))) :=
+        mul_le_mul_of_nonneg_left hexp_le (Real.rpow_nonneg (by norm_num) _)
+    _ = (2 : ℝ) ^ (2 * (a : ℝ) + (-(((k_err + 2 : ℕ) : ℝ) * (a : ℝ)))) :=
+        (Real.rpow_add (by norm_num) _ _).symm
+    _ = (2 : ℝ) ^ (-(k_err : ℝ) * (a : ℝ)) := by
+        congr 1; push_cast; ring
+
+/-- **Proposition 7.5(2) Logarithmic-Query Input-Key Recovery** (`security.tex:111`):
+Instantiates `prop_key_cascade` Item 2 at `q_rec = ⌈C log₂ n⌉ = ⌈C a⌉`:
+1. Whenever `0 < γ ≤ 1/2 - ermRate h_mask L_sum` (in particular whenever `8 * L_sum ≤ 2 ^ h_mask`,
+   where `γ = 3/8` and `C = 3 * (k_err + 2)` suffices), `q_rec = ⌈C log₂ n⌉` recovers all of
+   `S_in ∈ 𝔽₂^{n × n}` with failure probability at most `n^{-k_err}` (`1 - n^{-Ω(1)}`), using
+   `≤ 8 * n^{h_maj + 3} * ⌈C log₂ n⌉ = O(n^{h_maj + 3} log n)` coefficient reads under binary
+   index encoding and `≤ 2^{2(h_maj + 1) + 2} * n^3 * ⌈C log₂ n⌉ = O(n^3 log n)` coefficient
+   reads under two-block index encoding.
+2. On the calibrated binary parameters (`r = 4`, `h_maj = 8`, `k = kMajCalib a`, `prmHMask a`),
+   all query-room and dual-distance conditions hold automatically for all sufficiently large `a`. -/
+theorem prop_key_cascade_log_queries :
+    (∀ {a r k dStar h_mask L_sum k_err : ℕ} {γ C : ℝ},
+      1 ≤ a → 1 ≤ r → 1 ≤ k → 2 ≤ h_mask →
+      0 < γ → γ ≤ 1 / 2 - ermRate h_mask L_sum →
+      (7 / 10 : ℝ) * ((k_err + 2 : ℕ) : ℝ) ≤ 2 * γ ^ 2 * C →
+      let n : ℕ := 2 ^ a
+      let h_maj : ℕ := 2 ^ (r - 1)
+      let q_rec : ℕ := Nat.ceil (C * Real.logb 2 (n : ℝ))
+      h_maj * a + 1 ≤ h_mask * dStar →
+      q_rec ≤ 2 ^ (dStar + 1) - 1 →
+      h_maj * a + q_rec ≤ (2 ^ r - 1) * (k * a) →
+      ∀ {K : Type*} [Field K] [Fintype K]
+        (phi : K ≃+ (Fin a → F2)) (theta : Fin (2 ^ a) ≃ K)
+        (idxEquiv : Fin (2 ^ a) ≃ (Fin a → F2))
+        (S_in S_out : Matrix (Fin n) (Fin n) F2)
+        (F_ref : Fin n → RM (h_mask * dStar) (n + n + (2 ^ r - 1) * (k * a))),
+        (∀ j, (F_ref j).1 =
+          refreshGatePoly (ℓ := 2 ^ r - 1) (k := k) h_maj phi theta idxEquiv S_in j) →
+        ∀ (j₀ : Fin n),
+        ∃ pts : Fin n → Fin n → Fin q_rec →
+            (Fin (n + n + (2 ^ r - 1) * (k * a)) → F2),
+          recoverInputKeyReads pts ≤ 8 * n ^ (h_maj + 3) * q_rec ∧
+          (sampleKeySwitchKey (dStar := dStar) (h_mask := h_mask) (L_sum := L_sum) S_out F_ref).prob
+            (fun K_ref => recoverInputKey K_ref j₀ (fun r' => S_out r' j₀) pts ≠ S_in) ≤
+          (n : ℝ) ^ (-(k_err : ℝ))) ∧
+    (∀ {a r dStar h_mask L_sum k_err : ℕ} {γ C : ℝ},
+      1 ≤ a → 2 ≤ r → 2 ≤ h_mask →
+      0 < γ → γ ≤ 1 / 2 - ermRate h_mask L_sum →
+      (7 / 10 : ℝ) * ((k_err + 2 : ℕ) : ℝ) ≤ 2 * γ ^ 2 * C →
+      let n : ℕ := 2 ^ a
+      let h_maj : ℕ := 2 ^ (r - 1)
+      let q_rec : ℕ := Nat.ceil (C * Real.logb 2 (n : ℝ))
+      3 * h_maj ≤ h_mask * dStar →
+      q_rec ≤ 2 ^ (dStar + 1) - 1 →
+      q_rec ≤ n →
+      ∀ (S_in S_out : Matrix (Fin n) (Fin n) F2)
+        (F_ref : Fin n → RM (h_mask * dStar) (n + n + twoBlockRandLen (2 ^ r - 1) a)),
+        (∀ j, (F_ref j).1 =
+          twoBlockRefreshPoly (ℓ_op := 2 ^ r - 1) h_maj S_in j) →
+        ∀ (j₀ : Fin n),
+        ∃ pts : Fin n → Fin n → Fin q_rec →
+            (Fin (n + n + twoBlockRandLen (2 ^ r - 1) a) → F2),
+          recoverInputKeyReads pts ≤ 2 ^ (2 * (h_maj + 1) + 2) * n ^ 3 * q_rec ∧
+          (sampleKeySwitchKey (dStar := dStar) (h_mask := h_mask) (L_sum := L_sum) S_out F_ref).prob
+            (fun K_ref => recoverInputKey K_ref j₀ (fun r' => S_out r' j₀) pts ≠ S_in) ≤
+          (n : ℝ) ^ (-(k_err : ℝ))) ∧
+    (∀ {h_mask L_sum : ℕ}, 2 ≤ h_mask → 8 * L_sum ≤ 2 ^ h_mask →
+      (3 / 8 : ℝ) ≤ 1 / 2 - ermRate h_mask L_sum) ∧
+    (∀ (k_err : ℕ),
+      let C : ℝ := 3 * ((k_err + 2 : ℕ) : ℝ)
+      ∀ᶠ a : ℕ in atTop,
+        let n : ℕ := 2 ^ a
+        let q_rec : ℕ := Nat.ceil (C * Real.logb 2 (n : ℝ))
+        1 ≤ q_rec ∧
+        q_rec ≤ 2 ^ (dStarCalib 8 a (prmHMask a) + 1) - 1 ∧
+        8 * a + q_rec ≤ 15 * (kMajCalib a * a) ∧
+        q_rec ≤ n) := by
+  have hlog_pow : ∀ a : ℕ, Real.logb 2 (((2 ^ a : ℕ) : ℝ)) = (a : ℝ) := fun a => by
+    rw [Nat.cast_pow, Nat.cast_ofNat, ← Real.rpow_natCast, Real.logb_rpow (by norm_num) (by norm_num)]
+  have hq_pos_of : ∀ {a k_err : ℕ} {γ C : ℝ},
+      1 ≤ a → 0 < γ → (7 / 10 : ℝ) * ((k_err + 2 : ℕ) : ℝ) ≤ 2 * γ ^ 2 * C →
+      1 ≤ Nat.ceil (C * (a : ℝ)) := by
+    intro a k_err γ C ha hγ hC
+    have hC_pos : 0 < C := by
+      by_contra hle
+      have h1 : 2 * γ ^ 2 * C ≤ 0 :=
+        mul_nonpos_of_nonneg_of_nonpos (by positivity) (by linarith only [hle])
+      have h2 : (0 : ℝ) < (7 / 10 : ℝ) * ((k_err + 2 : ℕ) : ℝ) := by positivity
+      linarith only [hC, h1, h2]
+    have ha_pos : (0 : ℝ) < (a : ℝ) := by exact_mod_cast ha
+    exact Nat.succ_le_of_lt (Nat.ceil_pos.mpr (mul_pos hC_pos ha_pos))
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro a r k dStar h_mask L_sum k_err γ C ha hr hk hh hγ hγp hC
+    dsimp only
+    rw [hlog_pow a]
+    intro hd_deg hq_dual hroom K _ _ phi theta idxEquiv S_in S_out F_ref hF_eq j₀
+    have hq1 : 1 ≤ Nat.ceil (C * (a : ℝ)) := hq_pos_of ha hγ hC
+    obtain ⟨pts, hreads, herr⟩ :=
+      prop_key_cascade.{0, _}.2.2.1 hr hk hh hd_deg hq1 hq_dual hroom phi theta idxEquiv S_in S_out F_ref hF_eq j₀
+    refine ⟨pts, ?_, herr.trans (key_cascade_exp_tail_le ha hγ hγp hC (Nat.le_ceil _))⟩
+    have hn2 : 2 ≤ 2 ^ a := by
+      calc 2 = 2 ^ 1 := by decide
+        _ ≤ 2 ^ a := Nat.pow_le_pow_right (by decide) ha
+    calc
+      recoverInputKeyReads pts
+        ≤ 4 * (2 ^ a) ^ (2 ^ (r - 1) + 2) * (2 ^ a + 1) * Nat.ceil (C * (a : ℝ)) := hreads
+      _ ≤ 4 * (2 ^ a) ^ (2 ^ (r - 1) + 2) * (2 * 2 ^ a) * Nat.ceil (C * (a : ℝ)) :=
+          Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (by omega))
+      _ = 8 * (2 ^ a) ^ (2 ^ (r - 1) + 3) * Nat.ceil (C * (a : ℝ)) := by
+          rw [show 2 ^ (r - 1) + 3 = (2 ^ (r - 1) + 2) + 1 by omega, pow_succ]; ring
+  · intro a r dStar h_mask L_sum k_err γ C ha hr hh hγ hγp hC
+    dsimp only
+    rw [hlog_pow a]
+    intro hd_deg hq_dual hq_n S_in S_out F_ref hF_eq j₀
+    have hq1 : 1 ≤ Nat.ceil (C * (a : ℝ)) := hq_pos_of ha hγ hC
+    obtain ⟨pts, hreads, herr⟩ :=
+      prop_key_cascade.{0, 0}.2.2.2 hr hh hd_deg hq1 hq_dual hq_n S_in S_out F_ref hF_eq j₀
+    refine ⟨pts, ?_, herr.trans (key_cascade_exp_tail_le ha hγ hγp hC (Nat.le_ceil _))⟩
+    have hn2 : 2 ≤ 2 ^ a := by
+      calc 2 = 2 ^ 1 := by decide
+        _ ≤ 2 ^ a := Nat.pow_le_pow_right (by decide) ha
+    calc
+      recoverInputKeyReads pts
+        ≤ 2 ^ (2 * (2 ^ (r - 1) + 1) + 1) * (2 ^ a) ^ 2 * (2 ^ a + 1) * Nat.ceil (C * (a : ℝ)) := hreads
+      _ ≤ 2 ^ (2 * (2 ^ (r - 1) + 1) + 1) * (2 ^ a) ^ 2 * (2 * 2 ^ a) * Nat.ceil (C * (a : ℝ)) :=
+          Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (by omega))
+      _ = 2 ^ (2 * (2 ^ (r - 1) + 1) + 2) * (2 ^ a) ^ 3 * Nat.ceil (C * (a : ℝ)) := by
+          rw [pow_succ' 2 (2 * (2 ^ (r - 1) + 1) + 1)]; ring
+  · intro h_mask L_sum hh h8
+    have hp := ermRate_le_eighth_of_eight_mul_b5 hh h8
+    linarith only [hp]
+  · intro k_err
+    let C_nat : ℕ := 3 * (k_err + 2)
+    filter_upwards [eventually_ge_atTop (max 32 (2 ^ (C_nat + 17)))] with a ha
+    dsimp only
+    rw [hlog_pow a]
+    have ha32 : 32 ≤ a := (le_max_left _ _).trans ha
+    have ha8 : 8 ≤ a := by omega
+    have ha_powC : 2 ^ (C_nat + 17) ≤ a := (le_max_right _ _).trans ha
+    have hC_eq : (3 : ℝ) * ((k_err + 2 : ℕ) : ℝ) * (a : ℝ) = ((C_nat * a : ℕ) : ℝ) := by
+      dsimp [C_nat]; push_cast; ring
+    rw [hC_eq, Nat.ceil_natCast]
+    have hq1 : 1 ≤ C_nat * a := Nat.mul_pos (by dsimp [C_nat]; omega) (by omega)
+    let u := Nat.clog 2 a
+    have hu_ge : C_nat + 17 ≤ u :=
+      (Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp
+        (ha_powC.trans (Nat.le_pow_clog (by decide : 1 < 2) a))
+    have h2u_le_2a : 2 ^ u ≤ 2 * a := by
+      have hlt : 2 ^ (u - 1) < a := Nat.pow_pred_clog_lt_self (by decide : 1 < 2) (by omega)
+      have hu_eq : u = (u - 1) + 1 := by omega
+      calc 2 ^ u = 2 * 2 ^ (u - 1) := by conv_lhs => rw [hu_eq, pow_succ']
+        _ ≤ 2 * a := Nat.mul_le_mul_left 2 hlt.le
+    have hu4 : u ^ 4 ≤ 2 * a := (pow_four_le_two_pow (by omega : 16 ≤ u)).trans h2u_le_2a
+    have hh_le : prmHMask a ≤ 4 * u := prmHMask_le_four_clog ha8
+    have hd_ge : u + C_nat + 1 ≤ dStarCalib 8 a (prmHMask a) := by
+      unfold dStarCalib
+      have hh10 : 10 ≤ prmHMask a := prmHMask_ge_ten ha8
+      have hmul : prmHMask a * (u + C_nat + 2) ≤ 8 * a := by
+        have h1 : u + C_nat + 2 ≤ 2 * u := by omega
+        have h2 : 8 ≤ u ^ 2 := by nlinarith only [hu_ge]
+        calc
+          prmHMask a * (u + C_nat + 2) ≤ (4 * u) * (2 * u) := Nat.mul_le_mul hh_le h1
+          _ = 8 * u ^ 2 := by ring
+          _ ≤ (u ^ 2) * (u ^ 2) := Nat.mul_le_mul_right _ h2
+          _ = u ^ 4 := by ring
+          _ ≤ 2 * a := hu4
+          _ ≤ 8 * a := by omega
+      let mq := (u + C_nat + 2) / 2
+      have hq : mq ≤ (8 * a + 1 + (2 * prmHMask a - 1)) / (2 * prmHMask a) := by
+        rw [Nat.le_div_iff_mul_le (by omega : 0 < 2 * prmHMask a)]
+        have h2 : mq * (2 * prmHMask a) ≤ prmHMask a * (u + C_nat + 2) := by
+          have : 2 * mq ≤ u + C_nat + 2 := Nat.mul_div_le (u + C_nat + 2) 2
+          calc mq * (2 * prmHMask a) = prmHMask a * (2 * mq) := by ring
+            _ ≤ prmHMask a * (u + C_nat + 2) := Nat.mul_le_mul_left _ this
+        omega
+      have h2q : u + C_nat + 1 ≤ 2 * mq := by dsimp [mq]; omega
+      exact (h2q.trans (Nat.mul_le_mul_left 2 hq)).trans (le_max_right 8 _)
+    have hq_dual : C_nat * a ≤ 2 ^ (dStarCalib 8 a (prmHMask a) + 1) - 1 := by
+      have h1 : (C_nat + 1) * a ≤ 2 ^ (u + C_nat + 1) := by
+        rw [show u + C_nat + 1 = (C_nat + 1) + u by omega, pow_add]
+        exact Nat.mul_le_mul Nat.lt_two_pow_self.le (Nat.le_pow_clog (by decide : 1 < 2) a)
+      have h2 : 2 ^ (u + C_nat + 1) ≤ 2 ^ (dStarCalib 8 a (prmHMask a) + 1) :=
+        Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)
+      have h3 := h1.trans h2
+      have : C_nat * a + 1 ≤ (C_nat + 1) * a := by nlinarith only [ha32]
+      omega
+    have hC_lt_a : C_nat ≤ a := by
+      have h1 : C_nat ≤ 2 ^ (C_nat + 17) :=
+        (show C_nat ≤ C_nat + 17 by omega).trans Nat.lt_two_pow_self.le
+      exact h1.trans ha_powC
+    have ha5 : a ^ 5 ≤ 2 ^ a := pow_five_le_two_pow ha32
+    have ha2_n : a * a ≤ 2 ^ a := by
+      calc a * a = a ^ 2 := (sq a).symm
+        _ ≤ a ^ 5 := Nat.pow_le_pow_right (by omega) (by decide)
+        _ ≤ 2 ^ a := ha5
+    have hq_le_n : C_nat * a ≤ 2 ^ a :=
+      (Nat.mul_le_mul_right a hC_lt_a).trans ha2_n
+    obtain ⟨⟨hm_lo, _⟩, _⟩ := kMajCalib_kNandCalib_bounds ha8
+    have hroom : 8 * a + C_nat * a ≤ 15 * (kMajCalib a * a) := by
+      have h8a : 8 * a ≤ 2 ^ a := by
+        calc 8 * a ≤ a * a := Nat.mul_le_mul_right a ha8
+          _ ≤ 2 ^ a := ha2_n
+      omega
+    exact ⟨hq1, hq_dual, hroom, hq_le_n⟩
+
 
 end RMCompactHE

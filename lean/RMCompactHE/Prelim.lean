@@ -1750,4 +1750,70 @@ theorem multiHopFHESpec_circuitEvalTime {scheme : MultiHopFHEScheme} {𝓜 : Com
       ≤ B * (C_fhe * B ^ d_fhe) := Nat.mul_le_mul hm hg
     _ = C_fhe * B ^ (d_fhe + 1) := by rw [pow_succ]; ring
 
+
+/-! ### 2. Relaxed Leveled HE Padding & Actual `|evk|` Security (`Prelim.lean`) -/
+
+theorem relaxedLeveledHESpec_pad_and_actualEvk
+    {scheme : LeveledHEScheme} {quasiExp : ℕ → ℝ} {𝓜 : CompModel}
+    (hspec : RelaxedLeveledHESpec scheme quasiExp 𝓜)
+    (hevk_le : ∀ lam L : ℕ, (scheme.bitEVK lam L).bitLen ≤ scheme.evkBitLen lam L) :
+    (∀ (dL dS : ℕ),
+      ∃ errEval : ℕ → ℝ, IsNegligible errEval ∧
+        ∀ (lam L L' μ : ℕ) (_hμ : 1 ≤ μ) (hL' : L' ≤ L), L ≤ lam ^ dL →
+          ∀ (C : LayeredCircuit μ L'), C.size ≤ lam ^ dS →
+            ∀ (b : Fin μ → F2),
+              ((scheme.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
+                (FinDist.piFin fun i => scheme.enc pk (b i)).bind fun cts =>
+                  (scheme.eval evk (C.padToDepth hL') cts).map fun ctC => (sk, ctC)).prob
+                  (fun p => scheme.decEval p.1 p.2 ≠ C.eval b) ≤ errEval lam) ∧
+    (∃ (c_hi lam₀ : ℕ), ∀ lam ≥ lam₀, ∀ (L L' μ : ℕ) (hL' : L' ≤ L) (C : LayeredCircuit μ L'),
+      (scheme.circuitEvalTime lam L μ (C.padToDepth hL').size : ℝ) ≤
+        ((μ + C.size + L + 1 : ℕ) : ℝ) * (2 : ℝ) ^ ((c_hi : ℝ) * quasiExp lam)) ∧
+    (∀ (dL dAdv : ℕ),
+      ∃ advBound : ℕ → ℝ, IsNegligible advBound ∧
+        ∀ (lam L : ℕ), L ≤ lam ^ dL →
+          ∀ D : FinDist.Distinguisher (scheme.PK lam L × scheme.EVK lam L × scheme.CT0 lam L),
+            𝓜.Admissible D →
+            D.time ≤ (lam + (scheme.bitEVK lam L).bitLen) ^ dAdv →
+            FinDist.adv (indCpaDist scheme lam L 1) (indCpaDist scheme lam L 0) D.acc ≤
+              advBound lam) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro dL dS
+    obtain ⟨_, err1, _, herr1, hcorr1⟩ := hspec.1 dL (dS + dL + 1)
+    let errPad (lam : ℕ) : ℝ := if lam ≤ 1 then 1 else err1 lam
+    have hneg : IsNegligible errPad := by
+      intro c
+      obtain ⟨lam₀, h₀⟩ := herr1 c
+      refine ⟨max 2 lam₀, fun lam hlam => ?_⟩
+      dsimp [errPad]; rw [if_neg (by omega)]
+      exact h₀ lam ((le_max_right 2 lam₀).trans hlam)
+    refine ⟨errPad, hneg, fun lam L L' μ hμ hL' hL C hS b => ?_⟩
+    by_cases hlam1 : lam ≤ 1
+    · dsimp [errPad]; rw [if_pos hlam1]; exact FinDist.prob_le_one _ _
+    · dsimp [errPad]; rw [if_neg hlam1]
+      have hpad_size : (C.padToDepth hL').size ≤ lam ^ (dS + dL + 1) := by
+        rw [LayeredCircuit.size_padToDepth]
+        have hd1 : lam ^ dS ≤ lam ^ (dS + dL) := Nat.pow_le_pow_right (by omega) (by omega)
+        have hd2 : lam ^ dL ≤ lam ^ (dS + dL) := Nat.pow_le_pow_right (by omega) (by omega)
+        calc
+          C.size + (L - L') ≤ lam ^ dS + lam ^ dL := Nat.add_le_add hS ((Nat.sub_le L L').trans hL)
+          _ ≤ 2 * lam ^ (dS + dL) := by omega
+          _ ≤ lam * lam ^ (dS + dL) := Nat.mul_le_mul_right _ (by omega)
+          _ = lam ^ (dS + dL + 1) := by rw [pow_succ, mul_comm]
+      have hev := (hcorr1 lam L μ hμ hL (C.padToDepth hL') hpad_size b).2
+      rwa [LayeredCircuit.eval_padToDepth] at hev
+  · obtain ⟨c_lo, c_hi, lam₀, _, _, hserv⟩ := hspec.2.2.1
+    refine ⟨c_hi, lam₀, fun lam hlam L L' μ hL' C => ?_⟩
+    dsimp [LeveledHEScheme.circuitEvalTime]
+    rw [LayeredCircuit.size_padToDepth]
+    push_cast
+    exact mul_le_mul (by exact_mod_cast (show μ + (C.size + (L - L')) + 1 ≤ μ + C.size + L + 1 by omega))
+      (hserv lam hlam L).2.1 (Nat.cast_nonneg _) (by positivity)
+  · intro dL dAdv
+    obtain ⟨advBound, hneg, hsec⟩ := hspec.2.2.2 dL dAdv
+    refine ⟨advBound, hneg, fun lam L hL D hAdm hT => ?_⟩
+    apply hsec lam L hL D hAdm
+    exact hT.trans (Nat.pow_le_pow_left (Nat.add_le_add_left (hevk_le lam L) lam) dAdv)
+
+
 end RMCompactHE

@@ -4147,4 +4147,153 @@ theorem rem_brakerski :
         rw [hrew]
         exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hq hγ) (by positivity)
 
+
+/-! ### 0. Remark 7.1 Single-Challenge Prediction Reduction for `SchemeLHE`, `SchemeFHE`, `SchemeBoot` (`IndCpa.lean`) -/
+
+private lemma unif_bit_corr_eq_half_add_diff {α : Type*}
+    (view : F2 → FinDist α) (acc : α → ℝ) :
+    ((FinDist.unifType F2).bind fun b =>
+      (view b).map fun v => (b, v)).expect
+      (fun bv => if bv.1 = 1 then acc bv.2 else 1 - acc bv.2) =
+    (1 / 2 : ℝ) + ((view 1).expect acc - (view 0).expect acc) / 2 := by
+  rw [FinDist.expect_bind, FinDist.expect_fintype]
+  have huniv_f2 : (Finset.univ : Finset F2) = {0, 1} := by decide
+  rw [huniv_f2, Finset.sum_pair (by decide : (0 : F2) ≠ 1)]
+  simp only [FinDist.pmf_unifType, ZMod.card, FinDist.expect_map]
+  have h0_ne1 : ((0 : F2) = 1) ↔ False := ⟨by decide, False.elim⟩
+  simp only [h0_ne1, ↓reduceIte]
+  have h1_sub : (view 0).expect (fun v => 1 - acc v) = 1 - (view 0).expect acc := by
+    have hrew : (fun v => 1 - acc v) = (fun v => (1 : ℝ) + (-1 : ℝ) * acc v) := by
+      ext v; ring
+    rw [hrew, FinDist.expect_add, FinDist.expect_const, FinDist.expect_smul]
+    ring
+  change (2 : ℝ)⁻¹ * (view 0).expect (fun v => 1 - acc v) +
+    (2 : ℝ)⁻¹ * (view 1).expect acc = _
+  rw [h1_sub]
+  ring
+
+private lemma existsPRMDistinguisher_mono_b2 {a n₀ : ℕ} {cfg : EncodingConfig a n₀}
+    {𝓜 : CompModel} {T_bound : ℕ} {lb₁ lb₂ : ℝ} (hle : lb₁ ≤ lb₂)
+    (h : ExistsPRMDistinguisher cfg 𝓜 T_bound lb₂) :
+    ExistsPRMDistinguisher cfg 𝓜 T_bound lb₁ := by
+  rcases h with ⟨c, hc, mVec, hm, D_prm, hAdm, hT, hadv⟩
+  exact ⟨c, hc, mVec, hm, D_prm, hAdm, hT, hle.trans hadv⟩
+
+private lemma existsDLPNDistinguisher_mono {n₀ n : ℕ} {hn₀ : 1 ≤ n₀}
+    {𝓜 : CompModel} {T : ℕ} {γ eps : ℝ} (hγ0 : 0 ≤ γ) (hle : γ ≤ eps)
+    (h : ExistsDLPNDistinguisher hn₀ n 𝓜 T eps) :
+    ExistsDLPNDistinguisher hn₀ n 𝓜 T γ := by
+  rcases h with ⟨D_lpn, hDadm, hT, h1, _⟩
+  refine ⟨D_lpn, hDadm, hT, ?_, ?_⟩
+  · have hgl_pos : 0 < glProb n₀ := lt_trans (by norm_num) (glProb_gt_0288 n₀).1
+    refine le_trans ?_ h1
+    exact div_le_div_of_nonneg_right
+      (mul_le_mul_of_nonneg_left hle hgl_pos.le) (by positivity)
+  · have hq : (1 / 4 : ℝ) ≤ glProb n₀ := (glProb_gt_quarter n₀).le
+    have hrew : γ / (16 * ((n + 1 : ℕ) : ℝ)) =
+        ((1 / 4 : ℝ) * γ) / (4 * ((n + 1 : ℕ) : ℝ)) := by ring
+    rw [hrew]
+    exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hq hγ0) (by positivity)
+
+/-- **Remark 7.1 Single-Challenge Prediction Reduction for `SchemeLHE`, `SchemeFHE`, and `SchemeBoot`**
+(`security.tex:12`, complementing `rem_brakerski` for `SchemeLevel`):
+Any `𝓜`-admissible randomized predictor `P` predicting a uniform bit `b ← Unif(𝔽₂)` from
+`(pk, evk, ct₀ ← Enc(pk, b))` with correlation `≥ 1/2 + γ/2` (`γ ≥ 0`) achieves IND-CPA
+distinguishing advantage `≥ γ` and reduces via Theorem 7.4 (`thm_ind_cpa`) directly to:
+1. (`SchemeLHE`) a `DPRMLPN` distinguisher of advantage `≥ γ / (4 (2 L + 1))` or a `DLPN` distinguisher;
+2. (`SchemeFHE`) a `CircPRM1` distinguisher of advantage `≥ γ / 4` or a `DLPN` distinguisher;
+3. (`SchemeBoot`) a `CircPRM2` distinguisher of advantage `≥ γ / 4` or a `DLPN` distinguisher. -/
+theorem rem_brakerski_fhe :
+    (∀ {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) (L : ℕ) (𝓜 : CompModel)
+      (P : FinDist.Distinguisher
+        (PubKey n₀ (2 ^ a) × LinearLeveledEvk a n₀ cfg L × Ct n₀ (2 ^ a))),
+      𝓜.Admissible P →
+      ∀ {γ : ℝ}, 0 ≤ γ →
+      let view (b : F2) :=
+        (linearLeveledKeyGen hn₀ cfg L).bind fun ⟨pk, evk, _sk⟩ =>
+          (encDist hn₀ pk b).map fun ct => (pk, evk, ct)
+      (1 / 2 : ℝ) + γ / 2 ≤
+        ((FinDist.unifType F2).bind fun b =>
+          (view b).map fun v => (b, v)).expect
+          (fun bv => if bv.1 = 1 then P.acc bv.2 else 1 - P.acc bv.2) →
+      γ ≤ FinDist.adv (view 1) (view 0) P.acc ∧
+      (ExistsPRMDistinguisher cfg 𝓜 (P.time + indCpaSimOverhead cfg L)
+        (γ / (4 * ((2 * L + 1 : ℕ) : ℝ))) ∨
+       ExistsDLPNDistinguisher hn₀ (2 ^ a) 𝓜 (P.time + indCpaSimOverhead cfg L) γ)) ∧
+    (∀ {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) (𝓜 : CompModel)
+      (P : FinDist.Distinguisher
+        (PubKey n₀ (2 ^ a) × CyclicFHEEvk a n₀ cfg × Ct n₀ (2 ^ a))),
+      𝓜.Admissible P →
+      ∀ {γ : ℝ}, 0 ≤ γ →
+      let view (b : F2) :=
+        (cyclicFHEKeyGen hn₀ cfg).bind fun ⟨pk, evk, _sk⟩ =>
+          (encDist hn₀ pk b).map fun ct => (pk, evk, ct)
+      (1 / 2 : ℝ) + γ / 2 ≤
+        ((FinDist.unifType F2).bind fun b =>
+          (view b).map fun v => (b, v)).expect
+          (fun bv => if bv.1 = 1 then P.acc bv.2 else 1 - P.acc bv.2) →
+      γ ≤ FinDist.adv (view 1) (view 0) P.acc ∧
+      ((∃ D_circ : FinDist.Distinguisher
+          (KeySwitchKey (cfg.h_mask * cfg.dStar) (n₀ + 2 ^ a + cfg.r_maj) (2 ^ a) ×
+           LevelEvk a n₀ cfg × LevelEvk a n₀ cfg),
+        𝓜.Admissible D_circ ∧
+        D_circ.time ≤ P.time + indCpaSimOverhead cfg 2 ∧
+        γ / 4 ≤ FinDist.adv (CircPRMReal1 cfg) (CircPRMUnif1 cfg) D_circ.acc) ∨
+       ExistsDLPNDistinguisher hn₀ (2 ^ a) 𝓜 (P.time + indCpaSimOverhead cfg 2) γ)) ∧
+    (∀ {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) (𝓜 : CompModel)
+      (P : FinDist.Distinguisher
+        (PubKey n₀ (2 ^ a) × BootFHEEvk a n₀ cfg × Ct n₀ (2 ^ a))),
+      𝓜.Admissible P →
+      ∀ {γ : ℝ}, 0 ≤ γ →
+      let view (b : F2) :=
+        (bootFHEKeyGen hn₀ cfg).bind fun ⟨pk, evk, _sk⟩ =>
+          (encDist hn₀ pk b).map fun ct => (pk, evk, ct)
+      let L_tot := bootDepth a + 1
+      (1 / 2 : ℝ) + γ / 2 ≤
+        ((FinDist.unifType F2).bind fun b =>
+          (view b).map fun v => (b, v)).expect
+          (fun bv => if bv.1 = 1 then P.acc bv.2 else 1 - P.acc bv.2) →
+      γ ≤ FinDist.adv (view 1) (view 0) P.acc ∧
+      ((∃ D_circ : FinDist.Distinguisher
+          (KeySwitchKey (cfg.h_mask * cfg.dStar) (n₀ + 2 ^ a + cfg.r_maj) (2 ^ a) ×
+           (Fin L_tot → LevelEvk a n₀ cfg) ×
+           (Fin (2 ^ a * 2 ^ a) → Ct (2 ^ a) (2 ^ a))),
+        𝓜.Admissible D_circ ∧
+        D_circ.time ≤ P.time + indCpaSimOverhead cfg L_tot ∧
+        γ / 4 ≤ FinDist.adv (CircPRMReal2 cfg) (CircPRMUnif2 cfg) D_circ.acc) ∨
+       ExistsDLPNDistinguisher hn₀ (2 ^ a) 𝓜 (P.time + indCpaSimOverhead cfg L_tot) γ)) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro a n₀ hn₀ cfg L 𝓜 P hPadm γ hγ view hcorr
+    rw [unif_bit_corr_eq_half_add_diff] at hcorr
+    have hadv_ge : γ ≤ FinDist.adv (view 1) (view 0) P.acc :=
+      (show γ ≤ (view 1).expect P.acc - (view 0).expect P.acc by linarith).trans (le_abs_self _)
+    refine ⟨hadv_ge, ?_⟩
+    rcases thm_ind_cpa_linear hn₀ cfg L 𝓜 P hPadm with hprm | hdlpn
+    · left
+      exact existsPRMDistinguisher_mono_b2
+        (div_le_div_of_nonneg_right hadv_ge (by positivity)) hprm
+    · right
+      exact existsDLPNDistinguisher_mono hγ hadv_ge hdlpn
+  · intro a n₀ hn₀ cfg 𝓜 P hPadm γ hγ view hcorr
+    rw [unif_bit_corr_eq_half_add_diff] at hcorr
+    have hadv_ge : γ ≤ FinDist.adv (view 1) (view 0) P.acc :=
+      (show γ ≤ (view 1).expect P.acc - (view 0).expect P.acc by linarith).trans (le_abs_self _)
+    refine ⟨hadv_ge, ?_⟩
+    rcases thm_ind_cpa_cyclic_fhe hn₀ cfg 𝓜 P hPadm with ⟨Dc, hDc, hT, hc⟩ | hdlpn
+    · left
+      exact ⟨Dc, hDc, hT, (div_le_div_of_nonneg_right hadv_ge (by norm_num)).trans hc⟩
+    · right
+      exact existsDLPNDistinguisher_mono hγ hadv_ge hdlpn
+  · intro a n₀ hn₀ cfg 𝓜 P hPadm γ hγ view L_tot hcorr
+    rw [unif_bit_corr_eq_half_add_diff] at hcorr
+    have hadv_ge : γ ≤ FinDist.adv (view 1) (view 0) P.acc :=
+      (show γ ≤ (view 1).expect P.acc - (view 0).expect P.acc by linarith).trans (le_abs_self _)
+    refine ⟨hadv_ge, ?_⟩
+    rcases thm_ind_cpa_boot_fhe hn₀ cfg 𝓜 P hPadm with ⟨Dc, hDc, hT, hc⟩ | hdlpn
+    · left
+      exact ⟨Dc, hDc, hT, (div_le_div_of_nonneg_right hadv_ge (by norm_num)).trans hc⟩
+    · right
+      exact existsDLPNDistinguisher_mono hγ hadv_ge hdlpn
+
+
 end RMCompactHE

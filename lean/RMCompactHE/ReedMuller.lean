@@ -1230,4 +1230,196 @@ theorem extWedge_self {d m : ℕ} (hd : 1 ≤ d) (α : ExtForm d m) :
     apply Subtype.ext
     exact Finset.sdiff_sdiff_eq_self (Finset.mem_powersetCard.mp A.2).1
 
+
+/-! ### 1. Exact Minimum Distance and Dual Code of Reed–Muller (`background.tex:21`) -/
+
+theorem rm_min_dist_exact {m D : ℕ} (hDm : D ≤ m) :
+    (∀ f : RM D m, f.1 ≠ 0 →
+      2 ^ (m - D) ≤ (Finset.univ.filter fun x : Fin m → F2 => f.1.eval x ≠ 0).card) ∧
+    (∃ f : RM D m, f.1 ≠ 0 ∧
+      (Finset.univ.filter fun x : Fin m → F2 => f.1.eval x ≠ 0).card = 2 ^ (m - D)) := by
+  refine ⟨fun f hf => rm_min_dist hDm f.2 hf, ?_⟩
+  have hcard_univ : D ≤ (Finset.univ : Finset (Fin m)).card := by simpa using hDm
+  obtain ⟨S, _, hScard⟩ := Finset.exists_subset_card_eq hcard_univ
+  let f0 : BoolPoly m := BoolPoly.monom S
+  have hf_deg : BoolPoly.IsDegLe D f0 := by
+    intro I hI
+    dsimp [f0, BoolPoly.monom]
+    split_ifs with hIS
+    · subst hIS; omega
+    · rfl
+  have hf_ne : f0 ≠ 0 := by
+    intro h0
+    have := congrArg (fun p => p.coeff S) h0
+    simp [f0, BoolPoly.monom] at this
+  refine ⟨⟨f0, hf_deg⟩, hf_ne, ?_⟩
+  have heval : ∀ x : Fin m → F2, f0.eval x ≠ 0 ↔ ∀ i ∈ S, x i = 1 := by
+    intro x
+    dsimp [f0, BoolPoly.eval, BoolPoly.monom]
+    rw [Finset.sum_eq_single S (fun I _ hIS => by simp [hIS])
+      (fun hnot => (hnot (Finset.mem_univ S)).elim), if_pos rfl, one_mul]
+    constructor
+    · intro hne i hi
+      rcases f2_eq_zero_or_one (x i) with hx0 | hx1
+      · exfalso; exact hne (Finset.prod_eq_zero hi hx0)
+      · exact hx1
+    · intro hall
+      rw [Finset.prod_eq_one (fun i hi => hall i hi)]
+      exact f2_one_ne_zero
+  let Sc := (Finset.univ : Finset (Fin m)) \ S
+  have hSc_card : Sc.card = m - D := by
+    dsimp [Sc]
+    rw [Finset.card_sdiff_of_subset (Finset.subset_univ S), Finset.card_univ, Fintype.card_fin, hScard]
+  have hbij : (Finset.univ.filter fun x : Fin m → F2 => f0.eval x ≠ 0).card =
+      Fintype.card (Sc → F2) := by
+    rw [← Finset.card_univ]
+    refine Finset.card_bij
+      (fun x _ => fun j : Sc => x j.1)
+      (fun _ _ => Finset.mem_univ _)
+      (fun x₁ hx₁ x₂ hx₂ heq => ?_)
+      (fun g _ => ?_)
+    · rw [Finset.mem_filter] at hx₁ hx₂
+      have h1 := (heval x₁).mp hx₁.2
+      have h2 := (heval x₂).mp hx₂.2
+      ext i
+      by_cases hi : i ∈ S
+      · rw [h1 i hi, h2 i hi]
+      · have hiSc : i ∈ Sc := Finset.mem_sdiff.mpr ⟨Finset.mem_univ i, hi⟩
+        exact congrFun heq ⟨i, hiSc⟩
+    · let x : Fin m → F2 := fun i =>
+        if hi : i ∈ S then 1 else g ⟨i, Finset.mem_sdiff.mpr ⟨Finset.mem_univ i, hi⟩⟩
+      refine ⟨x, Finset.mem_filter.mpr ⟨Finset.mem_univ x, (heval x).mpr fun i hi => dif_pos hi⟩, ?_⟩
+      ext ⟨i, hiSc⟩
+      have hi : i ∉ S := (Finset.mem_sdiff.mp hiSc).2
+      exact dif_neg hi
+  rw [hbij, Fintype.card_fun, ZMod.card, Fintype.card_coe, hSc_card]
+
+private lemma sum_eval_eq_coeff_univ {m : ℕ} (h : BoolPoly m) :
+    (∑ x : Fin m → F2, h.eval x) = h.coeff Finset.univ := by
+  unfold BoolPoly.eval
+  rw [Finset.sum_comm]
+  have hmon : ∀ I : Finset (Fin m),
+      (∑ x : Fin m → F2, ∏ i ∈ I, x i) = if I = Finset.univ then 1 else 0 := by
+    intro I
+    have hrew : ∀ x : Fin m → F2,
+        (∏ i ∈ I, x i) = ∏ i : Fin m, (if i ∈ I then x i else 1) := by
+      intro x
+      rw [← Finset.prod_subset (Finset.subset_univ I) (fun i _ hi => if_neg hi)]
+      exact Finset.prod_congr rfl fun i hi => (if_pos hi).symm
+    simp_rw [hrew]
+    rw [(Fintype.prod_sum (fun (i : Fin m) (b : F2) => if i ∈ I then b else 1)).symm]
+    have huniv : (Finset.univ : Finset F2) = {0, 1} := by decide
+    by_cases hI : I = Finset.univ
+    · subst hI
+      rw [if_pos rfl]
+      refine Finset.prod_eq_one fun i _ => ?_
+      rw [huniv, Finset.sum_pair f2_one_ne_zero.symm, if_pos (Finset.mem_univ i), if_pos (Finset.mem_univ i)]
+      decide
+    · rw [if_neg hI]
+      have hex : ∃ i₀ : Fin m, i₀ ∉ I := by
+        by_contra hall; push Not at hall; exact hI (Finset.eq_univ_of_forall hall)
+      obtain ⟨i₀, hi₀⟩ := hex
+      refine Finset.prod_eq_zero (Finset.mem_univ i₀) ?_
+      rw [huniv, Finset.sum_pair f2_one_ne_zero.symm, if_neg hi₀, if_neg hi₀]
+      decide
+  calc
+    (∑ I : Finset (Fin m), ∑ x : Fin m → F2, h.coeff I * ∏ i ∈ I, x i)
+      = ∑ I : Finset (Fin m), h.coeff I * (∑ x : Fin m → F2, ∏ i ∈ I, x i) := by
+          refine Finset.sum_congr rfl fun I _ => (Finset.mul_sum _ _ _).symm
+    _ = ∑ I : Finset (Fin m), h.coeff I * (if I = Finset.univ then 1 else 0) := by
+          simp_rw [hmon]
+    _ = h.coeff Finset.univ := by
+          rw [Finset.sum_eq_single Finset.univ (fun I _ hne => by simp [hne])
+            (fun hnot => (hnot (Finset.mem_univ _)).elim)]
+          simp
+
+/-- **Reed–Muller Dual Code Identity (`background.tex:21`)**:
+For `0 ≤ D < m`, `RM(D, m)^⊥ = RM(m - D - 1, m)`. -/
+theorem rm_dual_code_iff {m D : ℕ} (hDm : D < m) (g : BoolPoly m) :
+    (∀ f : RM D m, (∑ x : Fin m → F2, f.1.eval x * g.eval x) = 0) ↔
+      BoolPoly.IsDegLe (m - D - 1) g := by
+  constructor
+  · intro horth J hJgt
+    have hJD : m - J.card ≤ D := by omega
+    let Jc := (Finset.univ : Finset (Fin m)) \ J
+    have hJc_card : Jc.card = m - J.card := by
+      dsimp [Jc]
+      rw [Finset.card_sdiff_of_subset (Finset.subset_univ J), Finset.card_univ, Fintype.card_fin]
+    let fJ : BoolPoly m := ∏ i ∈ Jc, (1 + BoolPoly.var i)
+    have hfJ_deg : BoolPoly.IsDegLe D fJ := by
+      have hp := BoolPoly.isDegLe_finset_prod Jc (fun _ => 1)
+        (fun i => 1 + BoolPoly.var i)
+        (fun i _ => BoolPoly.isDegLe_add (BoolPoly.isDegLe_one 1) (BoolPoly.isDegLe_var i))
+      have hsum : (∑ _i ∈ Jc, 1) = m - J.card := by simp [hJc_card]
+      rw [hsum] at hp
+      exact BoolPoly.isDegLe_mono hJD hp
+    have hfJ_eval : ∀ x : Fin m → F2,
+        fJ.eval x = if (Finset.univ.filter fun i => x i ≠ 0) ⊆ J then 1 else 0 := by
+      intro x
+      dsimp [fJ]
+      rw [BoolPoly.eval_finset_prod]
+      by_cases hsub : (Finset.univ.filter fun i => x i ≠ 0) ⊆ J
+      · rw [if_pos hsub]
+        refine Finset.prod_eq_one fun i hi => ?_
+        have hiJ : i ∉ J := (Finset.mem_sdiff.mp hi).2
+        have hx0 : x i = 0 := by
+          by_contra hne
+          exact hiJ (hsub (Finset.mem_filter.mpr ⟨Finset.mem_univ i, hne⟩))
+        simp [BoolPoly.eval_add, BoolPoly.eval_one, BoolPoly.eval_var, hx0]
+      · rw [if_neg hsub]
+        rw [Finset.not_subset] at hsub
+        obtain ⟨i₀, hi₀_supp, hi₀J⟩ := hsub
+        have hx1 : x i₀ = 1 := by
+          have hne := (Finset.mem_filter.mp hi₀_supp).2
+          rcases f2_eq_zero_or_one (x i₀) with h0 | h1
+          · exact (hne h0).elim
+          · exact h1
+        refine Finset.prod_eq_zero (Finset.mem_sdiff.mpr ⟨Finset.mem_univ i₀, hi₀J⟩) ?_
+        have h11 : (1 : F2) + 1 = 0 := by decide
+        simp [BoolPoly.eval_add, BoolPoly.eval_one, BoolPoly.eval_var, hx1, h11]
+    have h0 := horth ⟨fJ, hfJ_deg⟩
+    have hsum_eq : (∑ x : Fin m → F2, fJ.eval x * g.eval x) = g.coeff J := by
+      calc
+        (∑ x : Fin m → F2, fJ.eval x * g.eval x)
+          = ∑ x ∈ Finset.univ.filter (fun x : Fin m → F2 =>
+              (Finset.univ.filter fun i => x i ≠ 0) ⊆ J), g.eval x := by
+              simp_rw [hfJ_eval, ite_mul, one_mul, zero_mul, Finset.sum_filter]
+        _ = ∑ K ∈ J.powerset, g.eval (indVec K) := by
+              symm
+              refine Finset.sum_bij (fun K _ => indVec K) ?_ ?_ ?_ (fun _ _ => rfl)
+              · intro K hK
+                rw [Finset.mem_filter]
+                refine ⟨Finset.mem_univ _, fun i hi => ?_⟩
+                have hne := (Finset.mem_filter.mp hi).2
+                have hiK : i ∈ K := by
+                  by_contra hnot; simp [indVec, hnot] at hne
+                exact (Finset.mem_powerset.mp hK) hiK
+              · intro K₁ _ K₂ _ heq
+                ext i
+                have := congrFun heq i
+                by_cases h1 : i ∈ K₁ <;> by_cases h2 : i ∈ K₂ <;> simp [indVec, h1, h2] at this ⊢
+              · intro x hx
+                rw [Finset.mem_filter] at hx
+                let K := Finset.univ.filter fun i => x i ≠ 0
+                refine ⟨K, Finset.mem_powerset.mpr hx.2, ?_⟩
+                ext i
+                dsimp [K, indVec]
+                rcases f2_eq_zero_or_one (x i) with h0 | h1
+                · simp [h0]
+                · simp [h1]
+        _ = (BoolPoly.ofEval g.eval).coeff J := rfl
+        _ = g.coeff J := by rw [BoolPoly.ofEval_eval]
+    exact hsum_eq.symm.trans h0
+  · intro hg f
+    have hmul_deg : BoolPoly.IsDegLe (D + (m - D - 1)) (f.1 * g) :=
+      BoolPoly.isDegLe_mul f.2 hg
+    have hev : (∑ x : Fin m → F2, f.1.eval x * g.eval x) = (f.1 * g).coeff Finset.univ := by
+      rw [← sum_eval_eq_coeff_univ (f.1 * g)]
+      exact Finset.sum_congr rfl fun x _ => (BoolPoly.eval_mul f.1 g x).symm
+    rw [hev]
+    apply hmul_deg
+    simp only [Finset.card_univ, Fintype.card_fin]
+    omega
+
+
 end RMCompactHE

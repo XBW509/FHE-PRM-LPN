@@ -2303,4 +2303,44 @@ def CircPRMAssumption2
           FinDist.adv (CircPRMReal2 cfg) (CircPRMUnif2 cfg) D.acc ≤
             ((D.time : ℝ) + 1) * (2 : ℝ) ^ (-η * prmLambdaReal a cfg.dStar)
 
+
+/-- **Assumption 6.6(2) Restricted Strictly to the Paper's Assumption 4.2 / Algorithm 1 Domain**
+(`construction.tex:212-220`, `hardness.tex:40`). -/
+def CircPRMAssumption2Paper
+    (cfgFamily : ∀ (a n₀ : ℕ), EncodingConfig a n₀) (𝓜 : CompModel) : Prop :=
+  ∀ C_m : ℕ, 1 ≤ C_m →
+    ∃ (η : ℝ) (n_min : ℕ), 0 < η ∧ 1 ≤ n_min ∧
+      ∀ (a n₀ : ℕ),
+        let cfg := cfgFamily a n₀
+        n_min ≤ 2 ^ a →
+        8 ≤ a → 2 ^ a < n₀ →
+        cfg.h_mask = prmHMask a → cfg.L_sum = prmLSum a →
+        Even cfg.dStar → 4 ≤ cfg.dStar → cfg.dStar ≤ a →
+        2 ^ a + cfg.h_mask * cfg.dStar ≤ n₀ + 2 ^ a + cfg.r_maj →
+        n₀ + 2 ^ a + cfg.r_maj ≤ (2 ^ a) ^ C_m →
+        2 ^ a + cfg.h_mask * cfg.dStar ≤ 2 ^ a + 2 ^ a + cfg.r_maj →
+        2 ^ a + 2 ^ a + cfg.r_maj ≤ (2 ^ a) ^ C_m →
+        2 ^ a + cfg.h_mask * cfg.dStar ≤ (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + cfg.r_maj →
+        (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + cfg.r_maj ≤ (2 ^ a) ^ C_m →
+        2 ^ a + cfg.h_mask * cfg.dStar ≤ (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + cfg.r_nand →
+        (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + cfg.r_nand ≤ (2 ^ a) ^ C_m →
+        ∀ D : FinDist.Distinguisher
+            (KeySwitchKey (cfg.h_mask * cfg.dStar) (n₀ + 2 ^ a + cfg.r_maj) (2 ^ a) ×
+             (Fin (bootDepth a + 1) → LevelEvk a n₀ cfg) ×
+             (Fin (2 ^ a * 2 ^ a) → Ct (2 ^ a) (2 ^ a))),
+          𝓜.Admissible D →
+          FinDist.adv (CircPRMReal2 cfg) (CircPRMUnif2 cfg) D.acc ≤
+            ((D.time : ℝ) + 1) * (2 : ℝ) ^ (-η * prmLambdaReal a cfg.dStar)
+
+theorem circPRMAssumption2_imp_paper
+    {cfgFamily : ∀ (a n₀ : ℕ), EncodingConfig a n₀} {𝓜 : CompModel}
+    (h : CircPRMAssumption2 cfgFamily 𝓜) :
+    CircPRMAssumption2Paper cfgFamily 𝓜 := by
+  intro C_m hCm
+  obtain ⟨η, n_min, hη, hn_min, hbound⟩ := h C_m hCm
+  refine ⟨η, n_min, hη, hn_min, ?_⟩
+  intro a n₀ _cfg hn _ _ _ _ hev hd4 hda _ hm_in _ _ _ hm_xor _ hm_nand D hD
+  exact hbound a n₀ hn hev hd4 hda hm_in hm_xor hm_nand D hD
+
+
 end RMCompactHE

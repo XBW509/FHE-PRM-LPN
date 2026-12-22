@@ -1,4 +1,6 @@
 import RMCompactHE.Security
+import RMCompactHE.Sizes
+import RMCompactHE.PaperAlgorithm
 
 /-! # Informal Theorem 3. Adaptive use of a single leveled evaluation key
 
@@ -188,6 +190,287 @@ theorem ithm_lhe_joint {c₁ c₂ : ℝ} (h₁ : 0 < c₁) (h₂ : 0 < c₂) :
   obtain ⟨g, _, h⟩ := partB1_reuse_parameters h₁
   obtain ⟨g', _, h'⟩ := partB2_reuse_parameters h₂
   exact ⟨h.joint h₁ g, h'.joint h₂ g'⟩
+
+
+open scoped BigOperators
+open Finset Filter
+
+/-! ### 6. Full Informal Theorem 3 (`LeveledReuse.lean`) & Informal Theorem 4 (`Observed.lean`) -/
+
+/-- Randomized adaptive leveled reuse: private random tapes `D : FinDist (...)` independent of
+setup may select any adaptive `LeveledProgram` observing raw ciphertexts, honest conversions, and
+earlier circuit outputs (`Informal Theorem 3(i)`). -/
+def RandomizedLeveledReuse (A : ℕ → ℕ) (family : ∀ a n₀ : ℕ, EncodingConfig a n₀) : Prop :=
+  ∀ d : ℕ, ∃ err : ℕ → ℝ, IsNegligible err ∧
+    ∀ l L μ S : ℕ, L ≤ l ^ d → μ ≤ l ^ d → S ≤ l ^ d →
+      let n := 2 ^ A l
+      let hn₀ : 1 ≤ n ^ 2 := Nat.one_le_pow 2 n (Nat.one_le_pow _ _ (by decide))
+      let cfg := family (A l) (n ^ 2)
+      ∀ D : FinDist (PubKey (n ^ 2) n → FullLeveledEvk (A l) (n ^ 2) cfg L →
+        LeveledProgram (A l) (n ^ 2) L 0 μ S),
+      (D.bind fun p => (leveledKeyGen hn₀ cfg L).bind fun ⟨pk, evk, sk⟩ =>
+        execLeveledRun hn₀ pk evk sk Fin.elim0 Fin.elim0 (p pk evk)).prob (· = false) ≤ err l
+
+lemma randomized_of_jointLeveledReuse {A : ℕ → ℕ} {family : ∀ a n₀ : ℕ, EncodingConfig a n₀}
+    (h : JointLeveledReuse A family) : RandomizedLeveledReuse A family := by
+  intro d
+  obtain ⟨err, herr, hb⟩ := h d
+  refine ⟨err, herr, fun l L μ S hL hμ hS => ?_⟩
+  dsimp only
+  intro D
+  rw [FinDist.prob_bind]
+  exact (FinDist.expect_mono D (hb l L μ S hL hμ hS)).trans (FinDist.expect_const D _).le
+
+/-- **Full Informal Theorem 3 Bundle** (`intro.tex:57-66`, `LeveledReuse.lean`):
+For every `c₁ > 0` and `c₂ > 0`, under `SubexpLowNoiseLPNAssumption 𝓜` and
+`QuasiPolyPRMLPNAssumption 𝓜` (without circular security), `schBin` and `schTwoB` satisfy:
+1. `LeveledHESpec`, plus depth `L' ≤ L` circuit padding (`padToDepth`) and `poly(λ, L, μ, |C|)`
+   `circuitEvalTime`;
+2. Randomized adaptive `LeveledProgram` reuse (`RandomizedLeveledReuse`) observing raw & converted
+   ciphertexts, plus `LeveledReusedKeySpec`;
+3. Actual `BitEncoding.bitLen` polynomial bounds: `|pk|, |sk|, |ct₀| = poly(λ)` independent of `L`
+   and `|evk| = poly(λ, L)`, plus two-sided `2^{Θ(√(log₂ λ))} = λ^{o(1)}` and
+   `2^{Θ(log₂ λ / log₂ log₂ λ)} = λ^{o(1)}` evaluated ciphertext bit lengths;
+4. Untagged Algorithm 1 `paperDec` fresh and evaluated decryption agreement (`2^a < n²`). -/
+theorem ithm_lhe_full (𝓜 : CompModel)
+    {c₁ c₂ : ℝ} (hc₁ : 0 < c₁) (hc₂ : 0 < c₂)
+    (hLPN : SubexpLowNoiseLPNAssumption 𝓜)
+    (hPRM : QuasiPolyPRMLPNAssumption 𝓜) :
+    let aBin := aPartB1 c₁
+    let n₀Bin := n₀PartB1 c₁
+    let cfgBin (lam : ℕ) := binCorCfgFamily (aBin lam) (n₀Bin lam)
+    let schBin := mkLeveledHEScheme aBin n₀Bin (hn₀PartB1_pos c₁) cfgBin
+    let aTwoB := aPartB2 c₂
+    let n₀TwoB := n₀PartB2 c₂
+    let cfgTwoB (lam : ℕ) := twoBCorCfgFamily (aTwoB lam) (n₀TwoB lam)
+    let schTwoB := mkLeveledHEScheme aTwoB n₀TwoB (hn₀PartB2_pos c₂) cfgTwoB
+    LeveledHESpec schBin 𝓜 ∧
+    LeveledHESpec schTwoB 𝓜 ∧
+    -- Depth `L' ≤ L` padding correctness & `poly(λ, L, μ, |C|)` `circuitEvalTime`:
+    ((∀ (dL dS : ℕ), ∃ errEval : ℕ → ℝ, IsNegligible errEval ∧
+        ∀ (lam L L' μ : ℕ) (_hμ : 1 ≤ μ) (hL' : L' ≤ L), L ≤ lam ^ dL →
+          ∀ (C : LayeredCircuit μ L'), C.size ≤ lam ^ dS → ∀ (b : Fin μ → F2),
+            ((schBin.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
+              (FinDist.piFin fun i => schBin.enc pk (b i)).bind fun cts =>
+                (schBin.eval evk (C.padToDepth hL') cts).map fun ctC => (sk, ctC)).prob
+              (fun p => schBin.decEval p.1 p.2 ≠ C.eval b) ≤ errEval lam ∧
+            ((schTwoB.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
+              (FinDist.piFin fun i => schTwoB.enc pk (b i)).bind fun cts =>
+                (schTwoB.eval evk (C.padToDepth hL') cts).map fun ctC => (sk, ctC)).prob
+              (fun p => schTwoB.decEval p.1 p.2 ≠ C.eval b) ≤ errEval lam) ∧
+     (∃ (C_tot d_tot : ℕ), ∀ (lam L L' μ : ℕ) (hL' : L' ≤ L) (C : LayeredCircuit μ L'), 1 ≤ lam →
+        schBin.circuitEvalTime lam L μ (C.padToDepth hL').size ≤
+          C_tot * (lam + L + μ + C.size + 1) ^ d_tot ∧
+        schTwoB.circuitEvalTime lam L μ (C.padToDepth hL').size ≤
+          C_tot * (lam + L + μ + C.size + 1) ^ d_tot)) ∧
+    -- Randomized adaptive `LeveledProgram` reuse (`Informal Theorem 3(i)`):
+    RandomizedLeveledReuse aBin binCorCfgFamily ∧
+    RandomizedLeveledReuse aTwoB twoBCorCfgFamily ∧
+    -- Actual `BitEncoding.bitLen` polynomial bounds (`|pk|, |sk|, |ct₀| = poly(λ)`, `|evk| = poly(λ, L)`):
+    (∃ C_sz d_sz : ℕ, ∀ lam : ℕ, 1 ≤ lam → ∀ L : ℕ,
+      (schBin.bitPK lam L).bitLen ≤ C_sz * lam ^ d_sz ∧
+      (schTwoB.bitPK lam L).bitLen ≤ C_sz * lam ^ d_sz ∧
+      (inferInstance : BitEncoding (FullSecKey (n₀Bin lam) (2 ^ (aBin lam)))).bitLen ≤
+        C_sz * lam ^ d_sz ∧
+      (inferInstance : BitEncoding (FullSecKey (n₀TwoB lam) (2 ^ (aTwoB lam)))).bitLen ≤
+        C_sz * lam ^ d_sz ∧
+      (schBin.bitCT0 lam L).bitLen ≤ C_sz * lam ^ d_sz ∧
+      (schTwoB.bitCT0 lam L).bitLen ≤ C_sz * lam ^ d_sz ∧
+      (schBin.bitEVK lam L).bitLen ≤ C_sz * (lam + L + 1) ^ d_sz ∧
+      (schTwoB.bitEVK lam L).bitLen ≤ C_sz * (lam + L + 1) ^ d_sz) ∧
+    -- Two-sided sub-polynomial evaluated ciphertext bounds:
+    (∀ (lam : ℕ), 2 ^ 64 ≤ lam → ∀ L : ℕ,
+      (2 : ℝ) ^ (c₁ * Real.sqrt (Real.logb 2 (lam : ℝ))) ≤ (schBin.ctEvalBitLen lam L : ℝ) ∧
+      (schBin.ctEvalBitLen lam L : ℝ) ≤
+        (2 : ℝ) ^ ((c₁ + 10) * Real.sqrt (Real.logb 2 (lam : ℝ))) ∧
+      (2 : ℝ) ^ (c₂ * (Real.logb 2 (lam : ℝ) / Real.logb 2 (Real.logb 2 (lam : ℝ)))) ≤
+        (schTwoB.ctEvalBitLen lam L : ℝ) ∧
+      (schTwoB.ctEvalBitLen lam L : ℝ) ≤
+        (2 : ℝ) ^ ((c₂ + 11) * (Real.logb 2 (lam : ℝ) / Real.logb 2 (Real.logb 2 (lam : ℝ))))) ∧
+    (∀ ε : ℝ, 0 < ε → ∃ lam₀ : ℕ, ∀ lam ≥ lam₀, ∀ L : ℕ,
+      (schBin.ctEvalBitLen lam L : ℝ) ≤ (lam : ℝ) ^ ε ∧
+      (schTwoB.ctEvalBitLen lam L : ℝ) ≤ (lam : ℝ) ^ ε) ∧
+    -- Untagged Algorithm 1 `paperDec` fresh and evaluated transport (`2^a < n²`):
+    (∀ (lam : ℕ),
+      (∀ (fresh : FinDist (FullSecKey (n₀Bin lam) (2 ^ (aBin lam)) × Ct (n₀Bin lam) (2 ^ (aBin lam))))
+         (evaluated : FinDist (FullSecKey (n₀Bin lam) (2 ^ (aBin lam)) × Ct (2 ^ (aBin lam)) (2 ^ (aBin lam))))
+         (b : F2),
+        (fresh.map (fun x => (x.1, packPaperCt x.2))).prob (fun x => paperDec x.1 x.2 ≠ some b) =
+          fresh.prob (fun x => decWithKey x.1.1 x.2 ≠ b) ∧
+        (evaluated.map (fun x => (x.1, packPaperCt x.2))).prob (fun x => paperDec x.1 x.2 ≠ some b) =
+          evaluated.prob (fun x => decWithKey x.1.2 x.2 ≠ b)) ∧
+      (∀ (fresh : FinDist (FullSecKey (n₀TwoB lam) (2 ^ (aTwoB lam)) × Ct (n₀TwoB lam) (2 ^ (aTwoB lam))))
+         (evaluated : FinDist (FullSecKey (n₀TwoB lam) (2 ^ (aTwoB lam)) × Ct (2 ^ (aTwoB lam)) (2 ^ (aTwoB lam))))
+         (b : F2),
+        (fresh.map (fun x => (x.1, packPaperCt x.2))).prob (fun x => paperDec x.1 x.2 ≠ some b) =
+          fresh.prob (fun x => decWithKey x.1.1 x.2 ≠ b) ∧
+        (evaluated.map (fun x => (x.1, packPaperCt x.2))).prob (fun x => paperDec x.1 x.2 ≠ some b) =
+          evaluated.prob (fun x => decWithKey x.1.2 x.2 ≠ b))) := by
+  dsimp only
+  have hb1 := cor_fhe_cpa_part_b1 𝓜 hc₁
+  have hb2 := cor_fhe_cpa_part_b2 𝓜 hc₂
+  obtain ⟨hlev1, _, _, _⟩ := hb1.2.1 hLPN hPRM
+  obtain ⟨hlev2, _, _, _⟩ := hb2.2.1 hLPN hPRM
+  obtain ⟨hpad1, htime1⟩ := leveledHESpec_pad_and_circuitEvalTime hlev1
+  obtain ⟨hpad2, htime2⟩ := leveledHESpec_pad_and_circuitEvalTime hlev2
+  obtain ⟨hj1, hj2⟩ := ithm_lhe_joint hc₁ hc₂
+  refine ⟨hlev1, hlev2, ⟨?_, ?_⟩,
+    randomized_of_jointLeveledReuse hj1, randomized_of_jointLeveledReuse hj2,
+    ?_, ?_, ?_, ?_⟩
+  · intro dL dS
+    obtain ⟨e₁, he₁, h₁⟩ := hpad1 dL dS
+    obtain ⟨e₂, he₂, h₂⟩ := hpad2 dL dS
+    refine ⟨fun lam => e₁ lam + e₂ lam, isNegligible_add he₁ he₂,
+      fun lam L L' μ hμ hL' hL C hS b => ?_⟩
+    have hp1 := h₁ lam L L' μ hμ hL' hL C hS b
+    have hp2 := h₂ lam L L' μ hμ hL' hL C hS b
+    have he1_nn : 0 ≤ e₁ lam := (FinDist.prob_nonneg _ _).trans hp1
+    have he2_nn : 0 ≤ e₂ lam := (FinDist.prob_nonneg _ _).trans hp2
+    exact ⟨hp1.trans (by linarith only [he2_nn]), hp2.trans (by linarith only [he1_nn])⟩
+  · obtain ⟨C₁, d₁, ht₁⟩ := htime1
+    obtain ⟨C₂, d₂, ht₂⟩ := htime2
+    refine ⟨C₁ + C₂, d₁ + d₂, fun lam L L' μ hL' C hlam1 => ?_⟩
+    let B := lam + L + μ + C.size + 1
+    have hB1 : 1 ≤ B := by dsimp [B]; omega
+    have hd1 : B ^ d₁ ≤ B ^ (d₁ + d₂) := Nat.pow_le_pow_right hB1 (by omega)
+    have hd2 : B ^ d₂ ≤ B ^ (d₁ + d₂) := Nat.pow_le_pow_right hB1 (by omega)
+    exact ⟨(ht₁ lam L L' μ hL' C hlam1).trans (Nat.mul_le_mul (by omega) hd1),
+           (ht₂ lam L L' μ hL' C hlam1).trans (Nat.mul_le_mul (by omega) hd2)⟩
+  · -- Actual `BitEncoding.bitLen` polynomial bounds for `PK`, `SK`, `CT0`, `EVK`:
+    obtain ⟨C_M1, d_M1, lam_M1, hCM1, hM1⟩ := partB1_M_poly hc₁
+    obtain ⟨C_M2, d_M2, lam_M2, hCM2, hM2⟩ := partB2_M_poly hc₂
+    obtain ⟨Cb1, hCb1_pos, hCb1⟩ := baseUnit_poly_b5 (aPartB1 c₁) (haPartB1_ge8 c₁) binCorCfgFamily
+      (fun lam => by rw [binCorCfgFamily_of_ge_eight (haPartB1_ge8 c₁ lam)]; rfl) hCM1 hM1
+    obtain ⟨Cb2, hCb2_pos, hCb2⟩ := baseUnit_poly_b5 (aPartB2 c₂) (haPartB2_ge8 c₂) twoBCorCfgFamily
+      (fun _ => rfl) hCM2 hM2
+    refine ⟨8 * (Cb1 + Cb2), 8 * d_M1 + 8 * d_M2 + 1, fun lam hlam1 L => ?_⟩
+    let B := lam + L + 1
+    have hB1 : 1 ≤ B := by dsimp [B]; omega
+    have hu1 := hCb1 lam hlam1
+    have hu2 := hCb2 lam hlam1
+    dsimp only at hu1 hu2
+    have hpow1_lam : lam ^ (8 * d_M1) ≤ lam ^ (8 * d_M1 + 8 * d_M2 + 1) :=
+      Nat.pow_le_pow_right hlam1 (by omega)
+    have hpow2_lam : lam ^ (8 * d_M2) ≤ lam ^ (8 * d_M1 + 8 * d_M2 + 1) :=
+      Nat.pow_le_pow_right hlam1 (by omega)
+    have hpow1_B : lam ^ (8 * d_M1) ≤ B ^ (8 * d_M1 + 8 * d_M2) :=
+      (Nat.pow_le_pow_left (by dsimp [B]; omega) _).trans
+        (Nat.pow_le_pow_right hB1 (by omega))
+    have hpow2_B : lam ^ (8 * d_M2) ≤ B ^ (8 * d_M1 + 8 * d_M2) :=
+      (Nat.pow_le_pow_left (by dsimp [B]; omega) _).trans
+        (Nat.pow_le_pow_right hB1 (by omega))
+    have hbs1 := Sizes.basicSizes (n₀PartB1 c₁ lam) (2 ^ aPartB1 c₁ lam)
+    have hbs2 := Sizes.basicSizes (n₀PartB2 c₂ lam) (2 ^ aPartB2 c₂ lam)
+    have hevk1 := (levelEvk_and_fullEvk_bitLen_bounds (aPartB1 c₁ lam) (n₀PartB1 c₁ lam) L
+      (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam))).2.2.2
+    have hevk2 := (levelEvk_and_fullEvk_bitLen_bounds (aPartB2 c₂ lam) (n₀PartB2 c₂ lam) L
+      (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam))).2.2.2
+    have h2nM1 : 2 * 2 ^ aPartB1 c₁ lam *
+        rmDim ((binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).h_mask *
+               (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).dStar)
+          (cfgMaxVars (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam))) ≤
+        Cb1 * lam ^ (8 * d_M1) := by
+      have hle8 : 2 * 2 ^ aPartB1 c₁ lam *
+          rmDim ((binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).h_mask *
+                 (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).dStar)
+            (cfgMaxVars (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam))) ≤
+          (90 * (2 ^ aPartB1 c₁ lam) ^ 2 + 1) * 8 * 2 ^ aPartB1 c₁ lam *
+            rmDim ((binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).h_mask *
+                   (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).dStar)
+              (cfgMaxVars (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam))) :=
+        Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (by omega))
+      dsimp [n₀PartB1] at hle8 ⊢; omega
+    have h2nM2 : 2 * 2 ^ aPartB2 c₂ lam *
+        rmDim ((twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).h_mask *
+               (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).dStar)
+          (cfgMaxVars (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam))) ≤
+        Cb2 * lam ^ (8 * d_M2) := by
+      have hle8 : 2 * 2 ^ aPartB2 c₂ lam *
+          rmDim ((twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).h_mask *
+                 (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).dStar)
+            (cfgMaxVars (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam))) ≤
+          (90 * (2 ^ aPartB2 c₂ lam) ^ 2 + 1) * 8 * 2 ^ aPartB2 c₂ lam *
+            rmDim ((twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).h_mask *
+                   (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).dStar)
+              (cfgMaxVars (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam))) :=
+        Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (by omega))
+      dsimp [n₀PartB2] at hle8 ⊢; omega
+    have hct0_1 : n₀PartB1 c₁ lam + 2 ^ aPartB1 c₁ lam ≤ Cb1 * lam ^ (8 * d_M1) := by
+      have : n₀PartB1 c₁ lam + 2 ^ aPartB1 c₁ lam ≤
+          n₀PartB1 c₁ lam * (n₀PartB1 c₁ lam + 2 ^ aPartB1 c₁ lam) :=
+        Nat.le_mul_of_pos_left _ (hn₀PartB1_pos c₁ lam)
+      dsimp [n₀PartB1] at this ⊢; omega
+    have hct0_2 : n₀PartB2 c₂ lam + 2 ^ aPartB2 c₂ lam ≤ Cb2 * lam ^ (8 * d_M2) := by
+      have : n₀PartB2 c₂ lam + 2 ^ aPartB2 c₂ lam ≤
+          n₀PartB2 c₂ lam * (n₀PartB2 c₂ lam + 2 ^ aPartB2 c₂ lam) :=
+        Nat.le_mul_of_pos_left _ (hn₀PartB2_pos c₂ lam)
+      dsimp [n₀PartB2] at this ⊢; omega
+    change (inferInstance : BitEncoding (PubKey (n₀PartB1 c₁ lam) (2 ^ aPartB1 c₁ lam))).bitLen ≤ _ ∧
+      (inferInstance : BitEncoding (PubKey (n₀PartB2 c₂ lam) (2 ^ aPartB2 c₂ lam))).bitLen ≤ _ ∧
+      _ ∧ _ ∧
+      (inferInstance : BitEncoding (Ct (n₀PartB1 c₁ lam) (2 ^ aPartB1 c₁ lam))).bitLen ≤ _ ∧
+      (inferInstance : BitEncoding (Ct (n₀PartB2 c₂ lam) (2 ^ aPartB2 c₂ lam))).bitLen ≤ _ ∧
+      (instBitEncodingFullLeveledEvk (aPartB1 c₁ lam) (n₀PartB1 c₁ lam) _ L).bitLen ≤ _ ∧
+      (instBitEncodingFullLeveledEvk (aPartB2 c₂ lam) (n₀PartB2 c₂ lam) _ L).bitLen ≤ _
+    rw [hbs1.1, hbs2.1, hbs1.2.1, hbs2.2.1, hbs1.2.2.1, hbs2.2.2.1]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · calc n₀PartB1 c₁ lam * (n₀PartB1 c₁ lam + 2 ^ aPartB1 c₁ lam)
+          ≤ Cb1 * lam ^ (8 * d_M1) := by dsimp [n₀PartB1]; omega
+        _ ≤ 8 * (Cb1 + Cb2) * lam ^ (8 * d_M1 + 8 * d_M2 + 1) :=
+          Nat.mul_le_mul (by omega) hpow1_lam
+    · calc n₀PartB2 c₂ lam * (n₀PartB2 c₂ lam + 2 ^ aPartB2 c₂ lam)
+          ≤ Cb2 * lam ^ (8 * d_M2) := by dsimp [n₀PartB2]; omega
+        _ ≤ 8 * (Cb1 + Cb2) * lam ^ (8 * d_M1 + 8 * d_M2 + 1) :=
+          Nat.mul_le_mul (by omega) hpow2_lam
+    · calc n₀PartB1 c₁ lam * 2 ^ aPartB1 c₁ lam + (2 ^ aPartB1 c₁ lam) ^ 2
+          ≤ Cb1 * lam ^ (8 * d_M1) := by dsimp [n₀PartB1]; omega
+        _ ≤ 8 * (Cb1 + Cb2) * lam ^ (8 * d_M1 + 8 * d_M2 + 1) :=
+          Nat.mul_le_mul (by omega) hpow1_lam
+    · calc n₀PartB2 c₂ lam * 2 ^ aPartB2 c₂ lam + (2 ^ aPartB2 c₂ lam) ^ 2
+          ≤ Cb2 * lam ^ (8 * d_M2) := by dsimp [n₀PartB2]; omega
+        _ ≤ 8 * (Cb1 + Cb2) * lam ^ (8 * d_M1 + 8 * d_M2 + 1) :=
+          Nat.mul_le_mul (by omega) hpow2_lam
+    · exact hct0_1.trans (Nat.mul_le_mul (by omega) hpow1_lam)
+    · exact hct0_2.trans (Nat.mul_le_mul (by omega) hpow2_lam)
+    · calc (instBitEncodingFullLeveledEvk _ _ _ L).bitLen
+          ≤ (3 * L + 1) * (2 * 2 ^ aPartB1 c₁ lam * _) := by
+            have := hevk1; linarith only [this]
+        _ ≤ (3 * B) * (Cb1 * B ^ (8 * d_M1 + 8 * d_M2)) :=
+            Nat.mul_le_mul (by dsimp [B]; omega) (h2nM1.trans (Nat.mul_le_mul_left Cb1 hpow1_B))
+        _ = (3 * Cb1) * B ^ (8 * d_M1 + 8 * d_M2 + 1) := by rw [pow_succ']; ring
+        _ ≤ 8 * (Cb1 + Cb2) * B ^ (8 * d_M1 + 8 * d_M2 + 1) :=
+            Nat.mul_le_mul_right _ (by omega)
+    · calc (instBitEncodingFullLeveledEvk _ _ _ L).bitLen
+          ≤ (3 * L + 1) * (2 * 2 ^ aPartB2 c₂ lam * _) := by
+            have := hevk2; linarith only [this]
+        _ ≤ (3 * B) * (Cb2 * B ^ (8 * d_M1 + 8 * d_M2)) :=
+            Nat.mul_le_mul (by dsimp [B]; omega) (h2nM2.trans (Nat.mul_le_mul_left Cb2 hpow2_B))
+        _ = (3 * Cb2) * B ^ (8 * d_M1 + 8 * d_M2 + 1) := by rw [pow_succ']; ring
+        _ ≤ 8 * (Cb1 + Cb2) * B ^ (8 * d_M1 + 8 * d_M2 + 1) :=
+            Nat.mul_le_mul_right _ (by omega)
+  · intro lam h64 L
+    exact ⟨(hb1.1.1 lam h64 L).1, (hb1.1.1 lam h64 L).2,
+           (hb2.1.2.1 lam h64 L).1, (hb2.1.2.1 lam h64 L).2⟩
+  · intro ε hε
+    obtain ⟨l₁, hl₁⟩ := hb1.1.2 ε hε
+    obtain ⟨l₂, hl₂⟩ := hb2.1.2.2 ε hε
+    exact ⟨max l₁ l₂, fun lam hlam L =>
+      ⟨hl₁ lam ((le_max_left _ _).trans hlam) L,
+       hl₂ lam ((le_max_right _ _).trans hlam) L⟩⟩
+  · intro lam
+    have hgt1 : 2 ^ aPartB1 c₁ lam < n₀PartB1 c₁ lam := by
+      dsimp [n₀PartB1]
+      have : 2 ≤ 2 ^ aPartB1 c₁ lam :=
+        (show 2 ≤ 2 ^ 1 by decide).trans (Nat.pow_le_pow_right (by decide) (haPartB1_pos c₁ lam))
+      nlinarith only [this]
+    have hgt2 : 2 ^ aPartB2 c₂ lam < n₀PartB2 c₂ lam := by
+      dsimp [n₀PartB2]
+      have : 2 ≤ 2 ^ aPartB2 c₂ lam :=
+        (show 2 ≤ 2 ^ 1 by decide).trans (Nat.pow_le_pow_right (by decide) (haPartB2_pos c₂ lam))
+      nlinarith only [this]
+    exact ⟨fun fresh evaluated b => paper_algorithm_one hgt1 fresh evaluated b,
+           fun fresh evaluated b => paper_algorithm_one hgt2 fresh evaluated b⟩
+
 
 end
 end RMCompactHE

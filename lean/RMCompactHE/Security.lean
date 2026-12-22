@@ -4153,25 +4153,98 @@ private theorem PartADimensionBounds.asymptotics {N : ℕ → ℕ} (h : PartADim
     (h.quad l hl).2.trans ((show 4*l^2 = (2*l)^2 by ring).le.trans
       (Nat.pow_le_pow_left h2 2)), hu⟩
 
+/-- Eventual bounds used by the parameter proof. The thresholds T, U and
+the exponential rate r may depend on the outer dimension schedule. -/
+private structure PartAWindow (N : ℕ → ℕ) (T U K : ℕ) (r : ℝ) : Prop where
+  t : 65536 ≤ T
+  u : T ≤ U
+  big : 2^64 ≤ U
+  pos : 0 < r
+  small : r ≤ 1
+  growth : ∀ l ≥ T, 65536 ≤ r*l ∧ r*l ≤ Real.sqrt (N l) ∧
+    N l ≤ K*l^2 ∧ 2 ^ aPartA l ≤ N l ∧ N l ≤ (2 ^ aPartA l)^2
+
+private theorem PartADimensionBounds.window {N : ℕ → ℕ} (h : PartADimensionBounds N) :
+    PartAWindow N 65536 (2^64) 4 1 := by
+  refine ⟨le_rfl, by decide, le_rfl, by norm_num, le_rfl, fun l hl => ?_⟩
+  obtain ⟨hq, _, _, _, hn, hu, _⟩ := h.asymptotics l (by omega)
+  rw [one_mul]
+  exact ⟨by exact_mod_cast hl, Real.le_sqrt_of_sq_le (by exact_mod_cast hq.1), hq.2, hn, hu⟩
+
+private theorem partA_window_of_theta {N : ℕ → ℕ}
+    (hgt : ∀ l, 2 ^ aPartA l < N l)
+    (h : Asymptotics.IsTheta Filter.atTop (fun l => (N l : ℝ)) (fun l => (l : ℝ)^2)) :
+    ∃ T U K r, PartAWindow N T U K r := by
+  obtain ⟨C, _, hC⟩ := h.1.exists_pos
+  obtain ⟨B, hB, hB'⟩ := h.2.exists_pos
+  obtain ⟨l₀, h₀⟩ := Filter.eventually_atTop.mp (hC.bound.and hB'.bound)
+  let K := Nat.ceil C + 1
+  let r := 1 / (B + 1)
+  have hr : 0 < r := by unfold r; positivity
+  have hr1 : r ≤ 1 := by unfold r; rw [div_le_iff₀ (by positivity)]; linarith
+  let T := max (max 65536 l₀) (max (2^K) (Nat.ceil (65536 / r)))
+  refine ⟨T, max T (2^64), K, r, by unfold T; omega, le_max_left _ _,
+    le_max_right _ _, hr, hr1, fun l hl => ?_⟩
+  unfold T at hl
+  obtain ⟨hx, hy⟩ := h₀ l (by omega)
+  have hN0 : (0:ℝ) ≤ (N l : ℝ) := Nat.cast_nonneg _
+  have hl0 : (0:ℝ) ≤ (l:ℝ)^2 := sq_nonneg _
+  rw [Real.norm_of_nonneg hN0, Real.norm_of_nonneg hl0] at hx hy
+  have hk : C ≤ (K : ℝ) := (Nat.le_ceil _).trans (by unfold K; push_cast; linarith)
+  have hu : N l ≤ K*l^2 := by
+    exact_mod_cast (hx.trans (mul_le_mul_of_nonneg_right hk (sq_nonneg _)))
+  refine ⟨?_, ?_, hu, (hgt l).le, ?_⟩
+  · rw [mul_comm]
+    apply (div_le_iff₀ hr).mp
+    exact (Nat.le_ceil _).trans (by exact_mod_cast (show Nat.ceil (65536 / r) ≤ l by omega))
+  · apply Real.le_sqrt_of_sq_le
+    unfold r
+    rw [one_div, inv_mul_eq_div, div_pow, div_le_iff₀ (by positivity)]
+    have hBB : B ≤ (B+1)^2 := by nlinarith
+    calc (l:ℝ)^2 ≤ B * N l := hy
+      _ ≤ (B+1)^2 * N l := mul_le_mul_of_nonneg_right hBB hN0
+      _ = N l * (B+1)^2 := by ring
+  · have hlog : (K : ℝ) ≤ Real.logb 2 l := by
+      apply le_logb_two_of_rpow_le
+      rw [Real.rpow_natCast]
+      exact_mod_cast (show 2^K ≤ l by omega)
+    have hlo := (aPartA_asymptotics.2.1 l (by omega)).2.2.1
+    have hkl : K*l ≤ 2 ^ aPartA l := by
+      rw [mul_comm]
+      exact_mod_cast ((mul_le_mul_of_nonneg_left hlog (Nat.cast_nonneg (α := ℝ) l)).trans hlo)
+    exact hu.trans ((show K*l^2 ≤ (K*l)^2 by
+      rw [mul_pow]; exact Nat.mul_le_mul_right _ (by unfold K; nlinarith)).trans
+      (Nat.pow_le_pow_left hkl 2))
+
+private lemma partA_fresh_exp {l N n : ℕ} {r : ℝ}
+    (hlo : 65536 ≤ r*l) (hsq : r*l ≤ Real.sqrt (N : ℝ))
+    (hs : r ≤ 1) (hn : (l : ℝ) ≤ (n : ℝ)) :
+    (2:ℝ) ^ (-(Real.sqrt (N : ℝ) / 200)) + (2:ℝ) ^ (-((n : ℝ) / 2048)) ≤
+      2 * (2:ℝ) ^ (-(r*l / 2048)) := by
+  rw [two_mul]
+  exact add_le_add (Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith))
+    (Real.rpow_le_rpow_of_exponent_le (by norm_num)
+      (by linarith [mul_le_mul_of_nonneg_right hs (Nat.cast_nonneg (α := ℝ) l)]))
+
 set_option maxHeartbeats 1600000 in
-private lemma partA_circuit_error {N : ℕ → ℕ} (hN : PartADimensionBounds N)
+private lemma partA_circuit_error {N : ℕ → ℕ} {T U K : ℕ} {r : ℝ} (hN : PartAWindow N T U K r)
     (hpos : ∀ l, 1 ≤ N l)
     (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) :
     let schemeBin := mkLeveledHEScheme aPartA N hpos
       (fun lam => binCorCfgFamily (aPartA lam) (N lam))
     let schemeTwoB := mkLeveledHEScheme aPartA N hpos
       (fun lam => twoBCorCfgFamilyOf d₀ hd₀ (aPartA lam) (N lam))
-    (∀ (lam : ℕ), 65536 ≤ lam → ∀ (L μ : ℕ) (_hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
+    (∀ (lam : ℕ), T ≤ lam → ∀ (L μ : ℕ) (_hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
       ((schemeBin.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
         (FinDist.piFin fun i => schemeBin.enc pk (b i)).bind fun cts =>
           (schemeBin.eval evk C cts).map fun ctC => (sk, ctC)).prob
         (fun p => schemeBin.decEval p.1 p.2 ≠ C.eval b) ≤
-        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) ∧
+        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) ∧
       ((schemeTwoB.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
         (FinDist.piFin fun i => schemeTwoB.enc pk (b i)).bind fun cts =>
           (schemeTwoB.eval evk C cts).map fun ctC => (sk, ctC)).prob
         (fun p => schemeTwoB.decEval p.1 p.2 ≠ C.eval b) ≤
-        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048))) := by
+        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048))) := by
   dsimp only
   -- Shared exponential `2^{-Ω(λ)}` circuit decryption failure bound for any `cfgFamily` with a `spec`:
   have hexp_corr :
@@ -4184,23 +4257,25 @@ private lemma partA_circuit_error {N : ℕ → ℕ} (hN : PartADimensionBounds N
           (cfgFamily a n₀).h_mask = prmHMask a ∧ (cfgFamily a n₀).L_sum = prmLSum a)
         (hs_k_of : ∀ lam : ℕ, ∀ op : TableOp,
           (2 ^ (aPartA lam)) / (8 * aPartA lam) ≤ min ((specOf lam).k_op op) (2 ^ (aPartA lam))),
-      ∀ lam ≥ 65536, ∀ (L μ : ℕ) (hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
+      ∀ lam ≥ T, ∀ (L μ : ℕ) (hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
         let sch := mkLeveledHEScheme aPartA N hpos
           (fun l => cfgFamily (aPartA l) (N l))
         ((sch.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
           (FinDist.piFin fun i => sch.enc pk (b i)).bind fun cts =>
             (sch.eval evk C cts).map fun ctC => (sk, ctC)).prob
           (fun p => sch.decEval p.1 p.2 ≠ C.eval b) ≤
-        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) := by
+        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) := by
     intro cfgFamily kmFn knFn specOf hcfg_hm hs_k_of lam hlam L μ hμ C b
     dsimp only
     let a := aPartA lam
     let n₀ := N lam
     let cfg := cfgFamily a n₀
     have ha8 : 8 ≤ a := (aPartA_asymptotics.1 lam).1
-    have hn0_256 : 256 ≤ n₀ := hN.base lam
-    obtain ⟨hquad, hlog8, hlow, _, _, _, _⟩ := hN.asymptotics lam (by omega)
-    obtain ⟨_, _, _, _, hs_ge⟩ := aPartA_asymptotics.2.2 lam hlam
+    have h65 : 65536 ≤ lam := hN.t.trans hlam
+    obtain ⟨hlarge, hsq, _, hn, _⟩ := hN.growth lam hlam
+    have hn0_256 : 256 ≤ n₀ := (Nat.pow_le_pow_right (show 1 ≤ 2 by decide) ha8).trans hn
+    obtain ⟨_, hlog8, hlow, _, _, _, _⟩ := aPartA_asymptotics.2.1 lam (by omega)
+    obtain ⟨_, _, _, _, hs_ge⟩ := aPartA_asymptotics.2.2 lam h65
     have hs_val := coarse_s_op_valid (n₀ := n₀) ha8
     obtain ⟨μ', _hμ'1, hμ'le, emb, C', hsz, _, hev_b, hlev_eq, _, _⟩ :=
       LayeredCircuit.exists_active_compaction hμ C
@@ -4232,45 +4307,34 @@ private lemma partA_circuit_error {N : ℕ → ℕ} (hN : PartADimensionBounds N
     have hfr_le :
         Real.exp (-(7 / 1152 : ℝ) * Real.sqrt (n₀ : ℝ)) +
           Real.exp (-2 * (1 / 64 : ℝ) ^ 2 * ((2 ^ a : ℕ) : ℝ)) ≤
-        2 * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) := by
+        2 * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) := by
       have h1 := errFresh_calib_le a n₀
-      have hsq : (lam : ℝ) ≤ Real.sqrt (n₀ : ℝ) := by
-        apply Real.le_sqrt_of_sq_le
-        exact_mod_cast hquad.1
-      have hfirst : (2 : ℝ) ^ (-(Real.sqrt (n₀ : ℝ) / 200)) ≤ (2 : ℝ) ^ (-((lam : ℝ) / 200)) :=
-        Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
       have hlam_le_n : (lam : ℝ) ≤ ((2 ^ a : ℕ) : ℝ) := by
         have : (lam : ℝ) * 1 ≤ (lam : ℝ) * Real.logb 2 (lam : ℝ) :=
           mul_le_mul_of_nonneg_left (by linarith) (by positivity)
         linarith [hlow]
-      have ha1 : (2 : ℝ) ^ (-((lam : ℝ) / 200)) ≤ (2 : ℝ) ^ (-((lam : ℝ) / 2048)) :=
-        Real.rpow_le_rpow_of_exponent_le (by norm_num)
-          (neg_le_neg (div_le_div_of_nonneg_left (by positivity) (by norm_num) (by norm_num)))
-      have ha2 : (2 : ℝ) ^ (-(((2 ^ a : ℕ) : ℝ) / 2048)) ≤ (2 : ℝ) ^ (-((lam : ℝ) / 2048)) :=
-        Real.rpow_le_rpow_of_exponent_le (by norm_num)
-          (neg_le_neg (div_le_div_of_nonneg_right hlam_le_n (by norm_num)))
-      linarith
+      exact h1.trans (partA_fresh_exp hlarge hsq hN.small hlam_le_n)
     have hgate_le :
         maxGateLookupErr (2 ^ a) (fun _ => (2 ^ a) / (8 * a))
           (ermRate cfg.h_mask cfg.L_sum) 8 4 (3 / 16 : ℝ) (15 / 64 : ℝ) ≤
-        (2 : ℝ) ^ (-((lam : ℝ) / 2048)) := by
+        (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) := by
       obtain ⟨hhm, hLs⟩ := hcfg_hm a n₀ ha8
       rw [hhm, hLs]
       exact (coarse_maxGateLookupErr_le ha8).trans
-        (Real.rpow_le_rpow_of_exponent_le (by norm_num) (neg_le_neg hs_ge))
-    have hpos2 : (0 : ℝ) ≤ (2 : ℝ) ^ (-((lam : ℝ) / 2048)) := Real.rpow_nonneg (by norm_num) _
+        (Real.rpow_le_rpow_of_exponent_le (by norm_num) (neg_le_neg (le_trans (by linarith [mul_le_mul_of_nonneg_right hN.small (Nat.cast_nonneg (α := ℝ) lam)]) hs_ge)))
+    have hpos2 : (0 : ℝ) ≤ (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) := Real.rpow_nonneg (by norm_num) _
     have hμ'_r : (μ' : ℝ) ≤ ((2 * C.size + 1 : ℕ) : ℝ) := by exact_mod_cast hμ'le
     rw [hsz]
     calc
       (μ' : ℝ) * _ + ((3 * C.size + μ' : ℕ) : ℝ) * _
-        ≤ (μ' : ℝ) * (2 * (2 : ℝ) ^ (-((lam : ℝ) / 2048))) +
-            ((3 * C.size + μ' : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) :=
+        ≤ (μ' : ℝ) * (2 * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048))) +
+            ((3 * C.size + μ' : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) :=
           add_le_add
             (mul_le_mul_of_nonneg_left hfr_le (Nat.cast_nonneg _))
             (mul_le_mul_of_nonneg_left hgate_le (Nat.cast_nonneg _))
-      _ = (3 * (μ' : ℝ) + 3 * (C.size : ℝ)) * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) := by
+      _ = (3 * (μ' : ℝ) + 3 * (C.size : ℝ)) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) := by
           push_cast; ring
-      _ ≤ ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) := by
+      _ ≤ ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) := by
           refine mul_le_mul_of_nonneg_right ?_ hpos2
           push_cast at hμ'_r ⊢
           linarith
@@ -4289,44 +4353,51 @@ private lemma partA_circuit_error {N : ℕ → ℕ} (hN : PartADimensionBounds N
   exact fun lam hlam L μ hμ C b => ⟨hcorrBin lam hlam L μ hμ C b, hcorrTwoB lam hlam L μ hμ C b⟩
 
 /-- Shared conclusion for both choices of outer dimension in Corollary 7.6(a). -/
-def PartACircuitError
-  (N : ℕ → ℕ) (hpos : ∀ l, 1 ≤ N l) (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) : Prop :=
+def PartACircuitErrorAt
+  (N : ℕ → ℕ) (hpos : ∀ l, 1 ≤ N l) (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8)
+  (T : ℕ) (F : ℕ → ℝ) : Prop :=
     let schemeBin := mkLeveledHEScheme aPartA N hpos
       (fun lam => binCorCfgFamily (aPartA lam) (N lam))
     let schemeTwoB := mkLeveledHEScheme aPartA N hpos
       (fun lam => twoBCorCfgFamilyOf d₀ hd₀ (aPartA lam) (N lam))
-    (∀ (lam : ℕ), 65536 ≤ lam → ∀ (L μ : ℕ) (_hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
+    (∀ (lam : ℕ), T ≤ lam → ∀ (L μ : ℕ) (_hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
       ((schemeBin.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
         (FinDist.piFin fun i => schemeBin.enc pk (b i)).bind fun cts =>
           (schemeBin.eval evk C cts).map fun ctC => (sk, ctC)).prob
         (fun p => schemeBin.decEval p.1 p.2 ≠ C.eval b) ≤
-        ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 4096)) ∧
+        ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(F lam / 4096)) ∧
       ((schemeTwoB.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
         (FinDist.piFin fun i => schemeTwoB.enc pk (b i)).bind fun cts =>
           (schemeTwoB.eval evk C cts).map fun ctC => (sk, ctC)).prob
         (fun p => schemeTwoB.decEval p.1 p.2 ≠ C.eval b) ≤
-        ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 4096)))
+        ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(F lam / 4096)))
+
+
+/-- Shared conclusion for both choices of outer dimension in Corollary 7.6(a). -/
+abbrev PartACircuitError
+  (N : ℕ → ℕ) (hpos : ∀ l, 1 ≤ N l) (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) : Prop :=
+  PartACircuitErrorAt N hpos d₀ hd₀ 65536 (fun l => l)
 
 /-- Corollary 7.6(a). Both encodings satisfy the stated circuit-size bound for
 every λ ≥ 65536, with explicit exponent λ / 4096. This is an upper bound on
 decryption failure and needs no computational assumption. -/
-theorem cor_fhe_cpa_part_a_error_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBounds N)
+private theorem partA_error_window {N : ℕ → ℕ} {T U K : ℕ} {r : ℝ} (hN : PartAWindow N T U K r)
     (hpos : ∀ l, 1 ≤ N l)
     (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) :
-    PartACircuitError N hpos d₀ hd₀ := by
-  unfold PartACircuitError
+    PartACircuitErrorAt N hpos d₀ hd₀ T (fun l => r*l) := by
+  unfold PartACircuitErrorAt
   intro schemeBin schemeTwoB lam hl L μ hμ C b
   obtain ⟨hb, ht⟩ := partA_circuit_error hN hpos d₀ hd₀ lam hl L μ hμ C b
-  suffices h : ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) ≤
-      ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 4096)) from
+  suffices h : ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) ≤
+      ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 4096)) from
     ⟨hb.trans h, ht.trans h⟩
-  have h : (65536 : ℝ) ≤ lam := by exact_mod_cast hl
-  have h₁ : (3 : ℝ) ≤ (2 : ℝ) ^ ((lam : ℝ) / 4096) := by
+  have h := (hN.growth lam hl).1
+  have h₁ : (3 : ℝ) ≤ (2 : ℝ) ^ (r * (lam : ℝ) / 4096) := by
     calc
       _ ≤ (2 : ℝ) ^ (2 : ℝ) := by norm_num
       _ ≤ _ := Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
   have h₂ : ((9 * C.size + 3 : ℕ) : ℝ) ≤
-      ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ ((lam : ℝ) / 4096) := by
+      ((5 * C.size + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (r * (lam : ℝ) / 4096) := by
     refine le_trans ?_ (mul_le_mul_of_nonneg_left h₁ (by positivity))
     push_cast
     linarith [Nat.cast_nonneg (α := ℝ) C.size]
@@ -4335,15 +4406,22 @@ theorem cor_fhe_cpa_part_a_error_of_bounds {N : ℕ → ℕ} (hN : PartADimensio
   exact le_of_eq (by ring_nf)
 
 
+theorem cor_fhe_cpa_part_a_error_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBounds N)
+    (hpos : ∀ l, 1 ≤ N l)
+    (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) :
+    PartACircuitError N hpos d₀ hd₀ := by
+  simpa only [one_mul] using partA_error_window hN.window hpos d₀ hd₀
+
 theorem cor_fhe_cpa_part_a_error
     (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) :
     PartACircuitError n₀PartA hn₀PartA_pos d₀ hd₀ :=
   cor_fhe_cpa_part_a_error_of_bounds partA_default_bounds hn₀PartA_pos d₀ hd₀
 
 /-- Shared conclusion for both choices of outer dimension in Corollary 7.6(a). -/
-def PartAConclusion
+def PartAConclusionAt
   (N : ℕ → ℕ) (hpos : ∀ l, 1 ≤ N l) (𝓜 : CompModel)
-  (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) : Prop :=
+  (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8)
+  (T U : ℕ) (F : ℕ → ℝ) : Prop :=
     let schemeBin := mkLeveledHEScheme aPartA N hpos
       (fun lam => binCorCfgFamily (aPartA lam) (N lam))
     let schemeTwoB := mkLeveledHEScheme aPartA N hpos
@@ -4355,7 +4433,7 @@ def PartAConclusion
       2 * (lam : ℝ) * Real.logb 2 (lam : ℝ) ≤ (schemeBin.ctEvalBitLen lam L : ℝ) ∧
       (schemeBin.ctEvalBitLen lam L : ℝ) ≤ 4 * (lam : ℝ) * Real.logb 2 (lam : ℝ) ∧
       schemeTwoB.ctEvalBitLen lam L = schemeBin.ctEvalBitLen lam L) ∧
-    (∀ (lam : ℕ), 65536 ≤ lam → ∀ L : ℕ,
+    (∀ (lam : ℕ), T ≤ lam → ∀ L : ℕ,
       (2 : ℝ) ^ ((Real.logb 2 (lam : ℝ)) ^ 2) ≤
         ((instBitEncodingLevelEvk (aPartA lam) (N lam)
             (binCorCfgFamily (aPartA lam) (N lam))).bitLen : ℝ) ∧
@@ -4367,7 +4445,7 @@ def PartAConclusion
       ((schemeBin.bitEVK lam L).bitLen : ℝ) ≤ (schemeBin.evkBitLen lam L : ℝ) ∧
       (schemeBin.evkBitLen lam L : ℝ) ≤
         ((L : ℝ) + 1) * (2 : ℝ) ^ ((900 : ℝ) * (Real.logb 2 (lam : ℝ)) ^ 2)) ∧
-    (∀ (lam : ℕ), 2 ^ 64 ≤ lam → ∀ L : ℕ,
+    (∀ (lam : ℕ), U ≤ lam → ∀ L : ℕ,
       (2 : ℝ) ^ (Real.logb 2 (lam : ℝ) * Real.logb 2 (Real.logb 2 (lam : ℝ))) ≤
         ((instBitEncodingLevelEvk (aPartA lam) (N lam)
             (twoBCorCfgFamilyOf d₀ hd₀ (aPartA lam) (N lam))).bitLen : ℝ) ∧
@@ -4381,36 +4459,35 @@ def PartAConclusion
       (schemeTwoB.evkBitLen lam L : ℝ) ≤
         ((L : ℝ) + 1) *
           (2 : ℝ) ^ ((3200 : ℝ) * (Real.logb 2 (lam : ℝ) * Real.logb 2 (Real.logb 2 (lam : ℝ))))) ∧
-    (∀ (lam : ℕ), 65536 ≤ lam → ∀ (L μ : ℕ) (_hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
+    (∀ (lam : ℕ), T ≤ lam → ∀ (L μ : ℕ) (_hμ : 1 ≤ μ) (C : LayeredCircuit μ L) (b : Fin μ → F2),
       ((schemeBin.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
         (FinDist.piFin fun i => schemeBin.enc pk (b i)).bind fun cts =>
           (schemeBin.eval evk C cts).map fun ctC => (sk, ctC)).prob
         (fun p => schemeBin.decEval p.1 p.2 ≠ C.eval b) ≤
-        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) ∧
+        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(F lam / 2048)) ∧
       ((schemeTwoB.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
         (FinDist.piFin fun i => schemeTwoB.enc pk (b i)).bind fun cts =>
           (schemeTwoB.eval evk C cts).map fun ctC => (sk, ctC)).prob
         (fun p => schemeTwoB.decEval p.1 p.2 ≠ C.eval b) ≤
-        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048)))
+        ((9 * C.size + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(F lam / 2048)))
 
-set_option maxHeartbeats 1600000 in
-/-- **Corollary 7.6(a) (`cor_fhe_cpa_part_a`, `security.tex`, `cor:fhe-cpa`(a)):**
-Under Assumptions 3.4 and 4.2, with `a(λ) = aPartA λ = max(8, ⌈log₂(λ log₂ λ)⌉)` and
-`n₀(λ) = N λ = Θ(λ²) under PartADimensionBounds`:
-1. `SchemeLevel` (`binCorCfgFamily`) satisfies `RelaxedLeveledHESpec` with quasi-polynomial
-   exponent `(log₂ λ)²`;
-2. `SchemeLevelTwoB` (`twoBCorCfgFamilyOf d₀ hd₀` for both `d₀ = 4` and `d₀ = 8`) satisfies
-   `RelaxedLeveledHESpec` with quasi-polynomial exponent `(log₂ λ)(log₂ log₂ λ)`;
-3. Evaluated ciphertexts have `Θ(λ log₂ λ)` bits (`2 λ log₂ λ ≤ |ct_eval| ≤ 4 λ log₂ λ` for all `λ ≥ 256`);
-4. Decryption errs with probability `2^{-Ω(λ)}` (`≤ (9 |C| + 3) · 2^{-λ / 2048}` on every layered
-   Boolean circuit `C` for all `λ ≥ 65536`, and `≤ 2 · 2^{-λ / 2048}` on fresh ciphertexts). -/
-theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBounds N)
+
+/-- Shared conclusion for both choices of outer dimension in Corollary 7.6(a). -/
+abbrev PartAConclusion
+  (N : ℕ → ℕ) (hpos : ∀ l, 1 ≤ N l) (𝓜 : CompModel)
+  (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) : Prop :=
+  PartAConclusionAt N hpos 𝓜 d₀ hd₀ 65536 (2^64) (fun l => l)
+
+set_option maxHeartbeats 2000000 in
+private theorem partA_window_spec {N : ℕ → ℕ} {T U K : ℕ} {r : ℝ} (hN : PartAWindow N T U K r)
     (hpos : ∀ l, 1 ≤ N l) (𝓜 : CompModel)
     (hLPN : SubexpLowNoiseLPNAssumption 𝓜)
     (hPRM : QuasiPolyPRMLPNAssumption 𝓜)
     (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) :
-    PartAConclusion N hpos 𝓜 d₀ hd₀ := by
-  unfold PartAConclusion
+    PartAConclusionAt N hpos 𝓜 d₀ hd₀ T U (fun l => r*l) := by
+  unfold PartAConclusionAt
+  have hr := hN.pos
+  have hT := hN.t
   dsimp only
   let schemeBin := mkLeveledHEScheme aPartA N hpos
     (fun lam => binCorCfgFamily (aPartA lam) (N lam))
@@ -4425,21 +4502,23 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
             8 4 (kmFn lam) (knFn lam) (3 / 16 : ℝ) (15 / 64 : ℝ))
         (hs_k_of : ∀ lam : ℕ, ∀ op : TableOp,
           (2 ^ (aPartA lam)) / (8 * aPartA lam) ≤ min ((specOf lam).k_op op) (2 ^ (aPartA lam))),
-      ∀ lam ≥ 65536, ∀ (L : ℕ) (b₀ : F2),
+      ∀ lam ≥ T, ∀ (L : ℕ) (b₀ : F2),
         let sch := mkLeveledHEScheme aPartA N hpos
           (fun l => cfgFamily (aPartA l) (N l))
         ((sch.keygen lam L).bind fun ⟨pk, _evk, sk⟩ =>
           (sch.enc pk b₀).map fun ct₁ => (sk, ct₁)).prob
           (fun p => sch.decFresh p.1 p.2 ≠ b₀) ≤
-        2 * (2 : ℝ) ^ (-((lam : ℝ) / 2048)) := by
+        2 * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048)) := by
     intro cfgFamily kmFn knFn specOf hs_k_of lam hlam L b₀
     dsimp only
     let a := aPartA lam
     let n₀ := N lam
     let cfg := cfgFamily a n₀
     have ha8 : 8 ≤ a := (aPartA_asymptotics.1 lam).1
-    have hn0_256 : 256 ≤ n₀ := hN.base lam
-    obtain ⟨hquad, hlog8, hlow, _, _, _, _⟩ := hN.asymptotics lam (by omega)
+    have h65 : 65536 ≤ lam := hN.t.trans hlam
+    obtain ⟨hlarge, hsq, _, hn, _⟩ := hN.growth lam hlam
+    have hn0_256 : 256 ≤ n₀ := (Nat.pow_le_pow_right (show 1 ≤ 2 by decide) ha8).trans hn
+    obtain ⟨_, hlog8, hlow, _, _, _, _⟩ := aPartA_asymptotics.2.1 lam (by omega)
     have hs_val := coarse_s_op_valid (n₀ := n₀) ha8
     have hfeq :
         ((leveledKeyGen (hpos lam) cfg L).bind fun ⟨pk, _evk, sk⟩ =>
@@ -4464,22 +4543,11 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
     refine ((FinDist.prob_mono _ fun q hne => Or.inr hne).trans htc1).trans ?_
     have h1 := errFresh_calib_le a n₀
     dsimp [a, n₀] at h1 ⊢
-    have hsq : (lam : ℝ) ≤ Real.sqrt (N lam : ℝ) := by
-      apply Real.le_sqrt_of_sq_le
-      exact_mod_cast hquad.1
-    have hfirst : (2 : ℝ) ^ (-(Real.sqrt (N lam : ℝ) / 200)) ≤ (2 : ℝ) ^ (-((lam : ℝ) / 200)) :=
-      Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
     have hlam_le_n : (lam : ℝ) ≤ ((2 ^ aPartA lam : ℕ) : ℝ) := by
       have : (lam : ℝ) * 1 ≤ (lam : ℝ) * Real.logb 2 (lam : ℝ) :=
         mul_le_mul_of_nonneg_left (by linarith) (by positivity)
       linarith [hlow]
-    have ha1 : (2 : ℝ) ^ (-((lam : ℝ) / 200)) ≤ (2 : ℝ) ^ (-((lam : ℝ) / 2048)) :=
-      Real.rpow_le_rpow_of_exponent_le (by norm_num)
-        (neg_le_neg (div_le_div_of_nonneg_left (by positivity) (by norm_num) (by norm_num)))
-    have ha2 : (2 : ℝ) ^ (-(((2 ^ aPartA lam : ℕ) : ℝ) / 2048)) ≤ (2 : ℝ) ^ (-((lam : ℝ) / 2048)) :=
-      Real.rpow_le_rpow_of_exponent_le (by norm_num)
-        (neg_le_neg (div_le_div_of_nonneg_right hlam_le_n (by norm_num)))
-    linarith
+    exact h1.trans (partA_fresh_exp hlarge hsq hN.small hlam_le_n)
   have hfreshBin := hfresh_corr binCorCfgFamily
     (fun lam => kMajCalib (aPartA lam))
     (fun lam => kNandCalib (aPartA lam))
@@ -4501,15 +4569,16 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
     let fMax (lam : ℕ) : ℕ :=
       N lam * (N lam + 2 ^ (aPartA lam)) +
         2 * 2 ^ (aPartA lam) + (2 ^ (aPartA lam)) ^ 2
-    have h256 : ∀ lam ≥ 256, fMax lam ≤ 32 * lam ^ 4 := by
+    have h256 : ∀ lam ≥ T, fMax lam ≤ (K*(K+2)+8) * lam ^ 4 := by
       intro lam hlam
-      obtain ⟨hquad, _, _, _, _, _, hn_le_2sq⟩ := hN.asymptotics lam hlam
+      have hu := (hN.growth lam hlam).2.2.1
+      have hn := (aPartA_asymptotics.2.1 lam (by omega)).2.2.2.2.2.2
       have h1 : 1 ≤ lam ^ 2 := Nat.one_le_pow 2 lam (by omega)
-      have hsq_n : (2 ^ (aPartA lam)) ^ 2 ≤ 4 * lam ^ 4 :=
-        (Nat.pow_le_pow_left hn_le_2sq 2).trans_eq (by ring)
+      have hsq := Nat.pow_le_pow_left hn 2
+      have hm := Nat.mul_le_mul hu (Nat.add_le_add hu hn)
       dsimp [fMax]
-      have hm := Nat.mul_le_mul hquad.2 (Nat.add_le_add hquad.2 hn_le_2sq)
-      nlinarith
+      nlinarith only [hm, hsq, hn, show lam^2 ≤ lam^4 by
+        exact Nat.pow_le_pow_right (by omega) (by decide)]
     obtain ⟨C_cl, _, hC_cl⟩ := eventually_poly_to_all h256
     refine ⟨C_cl, 4, fun lam L hlam1 => ?_⟩
     have hb := hC_cl lam hlam1
@@ -4518,7 +4587,7 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
       Nat.mul_le_mul_left _ (Nat.le_add_left _ _)
     exact ⟨by omega, by omega, by omega, by omega, by omega⟩
   -- Shared `IsNegligible` correctness & IND-CPA proofs for both `binCorCfgFamily` and `twoBCorCfgFamily`:
-  have hsuper_lin : ∀ K : ℝ, 0 < K → ∃ lam₂ : ℕ, ∀ lam ≥ lam₂,
+  have hsuper_base : ∀ K : ℝ, 0 < K → ∃ lam₂ : ℕ, ∀ lam ≥ lam₂,
       K * Real.logb 2 (lam : ℝ) ≤ (lam : ℝ) / 2048 := by
     intro K hK
     let B := Nat.ceil (2048 * K) + 8
@@ -4546,6 +4615,14 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
         div_le_div_of_nonneg_right
           (mul_le_mul_of_nonneg_right (hKB.trans hB_sq) (Real.sqrt_nonneg _)) (by norm_num)
       _ = (lam : ℝ) / 2048 := by rw [hsq_lam]
+  have hsuper_lin : ∀ c : ℝ, 0 < c → ∃ l₀ : ℕ, ∀ l ≥ l₀,
+      c * Real.logb 2 (l : ℝ) ≤ r*l / 2048 := by
+    intro c hc
+    obtain ⟨l₀, hh⟩ := hsuper_base (c/r) (by positivity)
+    refine ⟨l₀, fun l hl => ?_⟩
+    specialize hh l hl
+    rw [div_mul_eq_mul_div, div_le_iff₀ hr] at hh
+    linarith
   have hindCpa_partA :
       ∀ (cfgFamily : ∀ a n₀ : ℕ, EncodingConfig a n₀)
         (hprops : ∀ a n₀ : ℕ, 8 ≤ a → n₀ ≤ (2 ^ a) ^ 2 →
@@ -4571,7 +4648,7 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
     let η_min : ℝ := min η η₀
     have hη_min : 0 < η_min := lt_min hη hη₀
     let a_thr : ℕ := max 64 (max a₀ (Nat.ceil (((K_exp + 2 : ℕ) : ℝ) / η_min) + 1))
-    let lam₁ : ℕ := max (2 ^ a_thr) (max 65536 n_min)
+    let lam₁ : ℕ := max (2 ^ a_thr) (max T n_min)
     let gAdv (lam : ℕ) : ℝ := (2 : ℝ) ^ (-((aPartA lam : ℝ) ^ 2))
     have hg_neg : IsNegligible gAdv := by
       refine isNegligible_of_superlog_exp 0 65536 (fun lam => (aPartA lam : ℝ) ^ 2) ?_ ?_
@@ -4609,14 +4686,16 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
     · rw [if_pos hlt]; exact adv_le_one_sec _ _ D
     · rw [if_neg hlt]
       have hlam₁ : lam₁ ≤ lam := Nat.le_of_not_lt hlt
-      have h65 : 65536 ≤ lam := ((le_max_left 65536 n_min).trans (le_max_right _ _)).trans hlam₁
-      have hnmin_lam : n_min ≤ lam := ((le_max_right 65536 n_min).trans (le_max_right _ _)).trans hlam₁
+      have hcut : T ≤ lam := ((le_max_left T n_min).trans (le_max_right _ _)).trans hlam₁
+      have h65 := hT.trans hcut
+      have hnmin_lam : n_min ≤ lam := ((le_max_right T n_min).trans (le_max_right _ _)).trans hlam₁
       have hathr_lam : 2 ^ a_thr ≤ lam := (le_max_left _ _).trans hlam₁
       let a := aPartA lam
       let n₀ := N lam
       let cfg := cfgFamily a n₀
       have ha8 : 8 ≤ a := (aPartA_asymptotics.1 lam).1
-      obtain ⟨_, hlog8, hlow, _, hn_le_n0, hn0_le_n2, _⟩ := hN.asymptotics lam (by omega)
+      obtain ⟨_, hlog8, hlow, _, _, _, _⟩ := aPartA_asymptotics.2.1 lam (by omega)
+      obtain ⟨_, _, _, hn_le_n0, hn0_le_n2⟩ := hN.growth lam hcut
       obtain ⟨_, hℓ_le_a, ha16, _, _⟩ := aPartA_asymptotics.2.2 lam h65
       have hathr_le_a : a_thr ≤ a := by
         have h1 : (a_thr : ℝ) ≤ Real.logb 2 (lam : ℝ) := by
@@ -4821,11 +4900,11 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
   -- Assemble the 4 conjuncts of `cor_fhe_cpa_part_a`:
   have hneg_corr : ∀ dS : ℕ,
       IsNegligible (fun lam =>
-        if lam < 65536 then (1 : ℝ)
-        else ((9 * lam ^ dS + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048))) := by
+        if lam < T then (1 : ℝ)
+        else ((9 * lam ^ dS + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048))) := by
     intro dS
-    refine isNegligible_ite_one 65536 (fun _ _ => by positivity) ?_
-    refine isNegligible_of_superlog_exp (dS + 4) 65536 (fun lam => (lam : ℝ) / 2048) ?_ hsuper_lin
+    refine isNegligible_ite_one T (fun _ _ => by positivity) ?_
+    refine isNegligible_of_superlog_exp (dS + 4) 65536 (fun lam => r * (lam : ℝ) / 2048) ?_ hsuper_lin
     intro lam hlam
     refine ⟨by positivity, ?_⟩
     refine mul_le_mul_of_nonneg_right ?_ (Real.rpow_nonneg (by norm_num) _)
@@ -4840,7 +4919,7 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
         _ = lam ^ (dS + 4) := by rw [← pow_add, add_comm]
     exact_mod_cast h12
   -- Shared quasi-polynomial server efficiency + actual/padded `evk` bit-length bounds:
-  have hservBin : ∀ (lam : ℕ), 65536 ≤ lam → ∀ L : ℕ,
+  have hservBin : ∀ (lam : ℕ), T ≤ lam → ∀ L : ℕ,
       let ℓ := Real.logb 2 (lam : ℝ)
       (2 : ℝ) ^ ((1 : ℝ) * ℓ ^ 2) ≤ (schemeBin.gateEvalTime lam L : ℝ) ∧
       (schemeBin.gateEvalTime lam L : ℝ) ≤ (2 : ℝ) ^ ((900 : ℝ) * ℓ ^ 2) ∧
@@ -4865,8 +4944,9 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
     let M := rmDim D mMax
     let ℓ := Real.logb 2 (lam : ℝ)
     have ha8 : 8 ≤ a := (aPartA_asymptotics.1 lam).1
-    obtain ⟨_, _, _, _, _, hn0_le_n2, _⟩ := hN.asymptotics lam (by omega)
-    obtain ⟨h16, hℓ_le_a, ha16, ha_le_3ℓ, _⟩ := aPartA_asymptotics.2.2 lam hlam
+    have hn0_le_n2 := (hN.growth lam hlam).2.2.2.2
+    have h65 : 65536 ≤ lam := hT.trans hlam
+    obtain ⟨h16, hℓ_le_a, ha16, ha_le_3ℓ, _⟩ := aPartA_asymptotics.2.2 lam h65
     have hd_props := binCorCfgFamily_dStar_props (a := a) (n₀ := n₀) ha8
     have hvb := cfgTableVars_bounds_bin (a := a) (n₀ := n₀) ha8 hn0_le_n2
     have hD_le12 : D ≤ 12 * a := hd_props.2.2.2.1
@@ -5073,7 +5153,7 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
           (schemeBin.gateEvalTime lam L : ℝ)).trans hhi_gate
     exact ⟨hlo_gate, hhi_gate, hlo_kg, hhi_kg,
       ⟨hlo_lev_evk, hhi_lev_evk, hlo_full_evk, hfull_le_pad, hhi_evk⟩⟩
-  have hservTwoB : ∀ (lam : ℕ), 2 ^ 64 ≤ lam → ∀ L : ℕ,
+  have hservTwoB : ∀ (lam : ℕ), U ≤ lam → ∀ L : ℕ,
       let ℓ := Real.logb 2 (lam : ℝ)
       let Lℓ := Real.logb 2 ℓ
       (2 : ℝ) ^ ((1 : ℝ) * (ℓ * Lℓ)) ≤ (schemeTwoB.gateEvalTime lam L : ℝ) ∧
@@ -5091,7 +5171,7 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
        (schemeTwoB.evkBitLen lam L : ℝ) ≤ ((L : ℝ) + 1) * (2 : ℝ) ^ ((3200 : ℝ) * (ℓ * Lℓ))) := by
     intro lam hlam L
     dsimp only
-    have h65 : 65536 ≤ lam := Nat.le_trans (by decide : 65536 ≤ 2 ^ 64) hlam
+    have h65 : 65536 ≤ lam := hT.trans (hN.u.trans hlam)
     let a := aPartA lam
     let n₀ := N lam
     let cfg := twoBCorCfgFamilyOf d₀ hd₀ a n₀
@@ -5101,11 +5181,11 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
     let ℓ := Real.logb 2 (lam : ℝ)
     let Lℓ := Real.logb 2 ℓ
     have ha8 : 8 ≤ a := (aPartA_asymptotics.1 lam).1
-    obtain ⟨_, _, _, _, _, hn0_le_n2, _⟩ := hN.asymptotics lam (by omega)
+    have hn0_le_n2 := (hN.growth lam (hN.u.trans hlam)).2.2.2.2
     obtain ⟨_, hℓ_le_a, _, ha_le_3ℓ, _⟩ := aPartA_asymptotics.2.2 lam h65
     have hℓ64 : (64 : ℝ) ≤ ℓ := by
       refine le_logb_two_of_rpow_le ?_
-      have : (((2 ^ 64 : ℕ) : ℝ)) ≤ (lam : ℝ) := by exact_mod_cast hlam
+      have : (((2 ^ 64 : ℕ) : ℝ)) ≤ (lam : ℝ) := by exact_mod_cast hN.big.trans hlam
       exact le_trans (by norm_num : (2 : ℝ) ^ (64 : ℝ) ≤ (((2 ^ 64 : ℕ) : ℝ))) this
     have ha64 : 64 ≤ a := by
       have : (64 : ℝ) ≤ (a : ℝ) := hℓ64.trans hℓ_le_a
@@ -5360,9 +5440,9 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
     refine ⟨?_, hclient_poly, ?_, ?_⟩
     · intro dL dS
       let errFn (lam : ℕ) : ℝ :=
-        if lam < 65536 then 1 else ((9 * lam ^ dS + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048))
+        if lam < T then 1 else ((9 * lam ^ dS + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048))
       refine ⟨errFn, errFn, hneg_corr dS, hneg_corr dS, fun lam L μ hμ _ C hC b => ?_⟩
-      by_cases hlt : lam < 65536
+      by_cases hlt : lam < T
       · dsimp [errFn]; rw [if_pos hlt]
         exact ⟨FinDist.prob_le_one _ _, FinDist.prob_le_one _ _⟩
       · dsimp [errFn]; rw [if_neg hlt]
@@ -5374,7 +5454,7 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
         · refine (hcorr lam (Nat.le_of_not_lt hlt) L μ hμ C b).1.trans ?_
           refine mul_le_mul_of_nonneg_right ?_ (Real.rpow_nonneg (by norm_num) _)
           exact_mod_cast (show 9 * C.size + 3 ≤ 9 * lam ^ dS + 3 by omega)
-    · refine ⟨1, 900, 65536, by decide, by decide, fun lam hlam L => ?_⟩
+    · refine ⟨1, 900, T, by decide, by decide, fun lam hlam L => ?_⟩
       obtain ⟨h1, h2, h3, h4, _⟩ := hservBin lam hlam L
       exact ⟨by simpa using h1, by simpa using h2, by simpa using h3, by simpa using h4⟩
     · -- IND-CPA for `schemeBin`:
@@ -5397,9 +5477,9 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
     refine ⟨?_, hclient_twoB, ?_, ?_⟩
     · intro dL dS
       let errFn (lam : ℕ) : ℝ :=
-        if lam < 65536 then 1 else ((9 * lam ^ dS + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-((lam : ℝ) / 2048))
+        if lam < T then 1 else ((9 * lam ^ dS + 3 : ℕ) : ℝ) * (2 : ℝ) ^ (-(r * (lam : ℝ) / 2048))
       refine ⟨errFn, errFn, hneg_corr dS, hneg_corr dS, fun lam L μ hμ _ C hC b => ?_⟩
-      by_cases hlt : lam < 65536
+      by_cases hlt : lam < T
       · dsimp [errFn]; rw [if_pos hlt]
         exact ⟨FinDist.prob_le_one _ _, FinDist.prob_le_one _ _⟩
       · dsimp [errFn]; rw [if_neg hlt]
@@ -5411,7 +5491,7 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
         · refine (hcorr lam (Nat.le_of_not_lt hlt) L μ hμ C b).2.trans ?_
           refine mul_le_mul_of_nonneg_right ?_ (Real.rpow_nonneg (by norm_num) _)
           exact_mod_cast (show 9 * C.size + 3 ≤ 9 * lam ^ dS + 3 by omega)
-    · refine ⟨1, 3200, 2 ^ 64, by decide, by decide, fun lam hlam L => ?_⟩
+    · refine ⟨1, 3200, U, by decide, by decide, fun lam hlam L => ?_⟩
       obtain ⟨h1, h2, h3, h4, _⟩ := hservTwoB lam hlam L
       exact ⟨by simpa using h1, by simpa using h2, by simpa using h3, by simpa using h4⟩
     · -- IND-CPA for `schemeTwoB`:
@@ -5424,11 +5504,35 @@ theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBound
              hd.2.2.2.2.1.trans (Nat.mul_le_mul_left 32 hc_le), hv.2.2⟩
   · -- (3) Two-sided `Θ(λ log₂ λ)` evaluated ciphertext bit-length bound for `lam ≥ 256`:
     intro lam hlam L
-    obtain ⟨_, _, hlow, hhi, _, _, _⟩ := hN.asymptotics lam hlam
+    obtain ⟨_, _, hlow, hhi, _, _, _⟩ := aPartA_asymptotics.2.1 lam hlam
     dsimp [schemeBin, schemeTwoB, mkLeveledHEScheme]
     push_cast at hlow hhi ⊢
     exact ⟨by linarith only [hlow], by linarith only [hhi], rfl⟩
 
+
+theorem cor_fhe_cpa_part_a_of_bounds {N : ℕ → ℕ} (hN : PartADimensionBounds N)
+    (hpos : ∀ l, 1 ≤ N l) (𝓜 : CompModel)
+    (hLPN : SubexpLowNoiseLPNAssumption 𝓜)
+    (hPRM : QuasiPolyPRMLPNAssumption 𝓜)
+    (d₀ : ℕ) (hd₀ : d₀ = 4 ∨ d₀ = 8) :
+    PartAConclusion N hpos 𝓜 d₀ hd₀ := by
+  simpa only [one_mul] using partA_window_spec hN.window hpos 𝓜 hLPN hPRM d₀ hd₀
+
+/-- Corollary 7.6(a) for every outer dimension of order λ² above the internal
+dimension. The same positive linear exponent works for both encodings. -/
+theorem cor_fhe_cpa_part_a_theta {N : ℕ → ℕ}
+    (hgt : ∀ l, 2 ^ aPartA l < N l)
+    (h : Asymptotics.IsTheta Filter.atTop (fun l => (N l : ℝ)) (fun l => (l : ℝ)^2))
+    (𝓜 : CompModel) (hLPN : SubexpLowNoiseLPNAssumption 𝓜)
+    (hPRM : QuasiPolyPRMLPNAssumption 𝓜) :
+    ∃ T U : ℕ, ∃ r : ℝ, 0 < r ∧ ∀ d₀ (hd₀ : d₀ = 4 ∨ d₀ = 8),
+      let hpos : ∀ l, 1 ≤ N l := fun l => Nat.succ_le_of_lt
+        (lt_of_le_of_lt (Nat.zero_le _) (hgt l))
+      PartAConclusionAt N hpos 𝓜 d₀ hd₀ T U (fun l => r*l) ∧
+      PartACircuitErrorAt N hpos d₀ hd₀ T (fun l => r*l) := by
+  obtain ⟨T, U, K, r, hw⟩ := partA_window_of_theta hgt h
+  exact ⟨T, U, r, hw.pos, fun d hd =>
+    ⟨partA_window_spec hw _ 𝓜 hLPN hPRM d hd, partA_error_window hw _ d hd⟩⟩
 
 theorem cor_fhe_cpa_part_a (𝓜 : CompModel)
     (hLPN : SubexpLowNoiseLPNAssumption 𝓜)
@@ -8437,6 +8541,1579 @@ theorem ithm_fhe (𝓜 : CompModel) :
 
 
 
+
+
+section AlignmentAdditions
+open scoped BigOperators
+open Finset Filter
+
+/-! ### 2. Linear-Circuit Padding & Balanced Binary XOR Tree Compiler (`Security.lean`, `construction.tex:126`) -/
+
+lemma isLinear_padOne {μ L : ℕ} {C : LayeredCircuit μ L} (hC : C.IsLinear) :
+    C.padOne.IsLinear := by
+  have hno : ∀ (t : ℕ) (ht : t < L) (j' : Fin (C.width (⟨t, ht⟩ : Fin L).succ)) i₀ i₁,
+      C.gates ⟨t, ht⟩ j' = .nandGate i₀ i₁ → False := by
+    intro t ht j' i₀ i₁ hEq
+    have hl := hC ⟨t, ht⟩ j'
+    rw [hEq] at hl
+    exact hl
+  intro τ j
+  dsimp only [LayeredCircuit.padOne]
+  split_ifs with h
+  · dsimp only
+    split
+    · trivial
+    · trivial
+    · rename_i heq
+      exact hno τ.1 h _ _ _ heq
+  · trivial
+
+lemma isLinear_padAdd {μ L' : ℕ} {C : LayeredCircuit μ L'} (hC : C.IsLinear) :
+    ∀ k : ℕ, (C.padAdd k).IsLinear
+  | 0 => hC
+  | k + 1 => isLinear_padOne (isLinear_padAdd hC k)
+
+lemma isLinear_castDepth {μ L₁ L₂ : ℕ} (h : L₁ = L₂) {C : LayeredCircuit μ L₁}
+    (hC : C.IsLinear) : (C.castDepth h).IsLinear := by
+  subst h; exact hC
+
+lemma isLinear_padToDepth {μ L' L : ℕ} (hL : L' ≤ L) {C : LayeredCircuit μ L'}
+    (hC : C.IsLinear) : (C.padToDepth hL).IsLinear :=
+  isLinear_castDepth _ (isLinear_padAdd hC (L - L'))
+
+/-- Padding and total-evaluation-cost consequence of `LinearLeveledHESpec`:
+every `𝔽₂`-linear circuit `C : LayeredCircuit μ L'` of depth `L' ≤ L` evaluates via `C.padToDepth hL'`
+with negligible error, and `scheme.circuitEvalTime lam L μ (C.padToDepth hL').size` is bounded by
+`C_tot * (lam + L + μ + C.size + 1) ^ d_tot`. -/
+theorem linearLeveledHESpec_pad_and_circuitEvalTime {scheme : LeveledHEScheme} {𝓜 : CompModel}
+    (hspec : LinearLeveledHESpec scheme 𝓜) :
+    (∀ (dL dS : ℕ),
+      ∃ errEval : ℕ → ℝ, IsNegligible errEval ∧
+        ∀ (lam L L' μ : ℕ) (_hμ : 1 ≤ μ) (hL' : L' ≤ L), L ≤ lam ^ dL →
+          ∀ (C : LayeredCircuit μ L'), C.IsLinear → C.size ≤ lam ^ dS →
+            ∀ (b : Fin μ → F2),
+              ((scheme.keygen lam L).bind fun ⟨pk, evk, sk⟩ =>
+                (FinDist.piFin fun i => scheme.enc pk (b i)).bind fun cts =>
+                  (scheme.eval evk (C.padToDepth hL') cts).map fun ctC => (sk, ctC)).prob
+                  (fun p => scheme.decEval p.1 p.2 ≠ C.eval b) ≤ errEval lam) ∧
+    (∃ (C_tot d_tot : ℕ), ∀ (lam L L' μ : ℕ) (hL' : L' ≤ L) (C : LayeredCircuit μ L'), 1 ≤ lam →
+      scheme.circuitEvalTime lam L μ (C.padToDepth hL').size ≤
+        C_tot * (lam + L + μ + C.size + 1) ^ d_tot) := by
+  refine ⟨?_, ?_⟩
+  · intro dL dS
+    obtain ⟨_, err1, _, herr1, hcorr1⟩ := hspec.1 dL (dS + dL + 1)
+    let errPad (lam : ℕ) : ℝ := if lam < 2 then 1 else err1 lam
+    refine ⟨errPad, ?_, fun lam L L' μ hμ hL' hL C hLin hS b => ?_⟩
+    · intro c
+      obtain ⟨lam₀, h₀⟩ := herr1 c
+      refine ⟨max 2 lam₀, fun lam hlam => ?_⟩
+      dsimp [errPad]; rw [if_neg (by omega)]
+      exact h₀ lam ((le_max_right 2 lam₀).trans hlam)
+    · by_cases hlt : lam < 2
+      · dsimp [errPad]; rw [if_pos hlt]; exact FinDist.prob_le_one _ _
+      · dsimp [errPad]; rw [if_neg hlt]
+        have h2 : 2 ≤ lam := by omega
+        have hlam1 : 1 ≤ lam := by omega
+        have hpad_size : (C.padToDepth hL').size ≤ lam ^ (dS + dL + 1) := by
+          rw [LayeredCircuit.size_padToDepth]
+          have hd1 : lam ^ dS ≤ lam ^ (dS + dL) := Nat.pow_le_pow_right hlam1 (by omega)
+          have hd2 : lam ^ dL ≤ lam ^ (dS + dL) := Nat.pow_le_pow_right hlam1 (by omega)
+          calc
+            C.size + (L - L') ≤ lam ^ dS + lam ^ dL := Nat.add_le_add hS ((Nat.sub_le L L').trans hL)
+            _ ≤ lam ^ (dS + dL) + lam ^ (dS + dL) := Nat.add_le_add hd1 hd2
+            _ = 2 * lam ^ (dS + dL) := (two_mul _).symm
+            _ ≤ lam * lam ^ (dS + dL) := Nat.mul_le_mul_right _ h2
+            _ = lam ^ (dS + dL + 1) := by rw [pow_succ, mul_comm]
+        have hev := (hcorr1 lam L μ hμ hL (C.padToDepth hL')
+          (isLinear_padToDepth hL' hLin) hpad_size b).2
+        rwa [LayeredCircuit.eval_padToDepth] at hev
+  · obtain ⟨C_ef, d_ef, hef⟩ := hspec.2.2.1
+    refine ⟨2 * C_ef, d_ef + 1, fun lam L L' μ hL' C hlam => ?_⟩
+    dsimp [LeveledHEScheme.circuitEvalTime]
+    rw [LayeredCircuit.size_padToDepth]
+    let B := lam + L + μ + C.size + 1
+    have hg : scheme.gateEvalTime lam L ≤ C_ef * B ^ d_ef :=
+      (hef lam L hlam).2.2.2.trans
+        (Nat.mul_le_mul_left C_ef (Nat.pow_le_pow_left (by dsimp [B]; omega) d_ef))
+    have hm : μ + (C.size + (L - L')) + 1 ≤ 2 * B := by dsimp [B]; omega
+    calc
+      (μ + (C.size + (L - L')) + 1) * scheme.gateEvalTime lam L
+        ≤ (2 * B) * (C_ef * B ^ d_ef) := Nat.mul_le_mul hm hg
+      _ = 2 * C_ef * B ^ (d_ef + 1) := by rw [pow_succ]; ring
+
+private def prependWidth {m' k : ℕ} (m : ℕ) (C : LayeredCircuit m' k) : Fin ((k + 1) + 1) → ℕ
+  | ⟨0, _⟩ => m
+  | ⟨t + 1, ht⟩ => C.width ⟨t, by omega⟩
+
+private def prependLayer {m m' k : ℕ}
+    (gates0 : Fin m' → GateOp m) (C : LayeredCircuit m' k) :
+    LayeredCircuit m (k + 1) where
+  width := prependWidth m C
+  width_zero := rfl
+  width_last_pos := C.width_last_pos
+  gates
+    | ⟨0, _⟩ => fun j => gates0 (Fin.cast C.width_zero j)
+    | ⟨t + 1, ht⟩ => C.gates ⟨t, by omega⟩
+  outWire := C.outWire
+
+private lemma layerVals_prependLayer {m m' k : ℕ}
+    (gates0 : Fin m' → GateOp m) (C : LayeredCircuit m' k) (inp : Fin m → F2) :
+    ∀ (t : ℕ) (ht : t < k + 1),
+      (prependLayer gates0 C).layerVals inp ⟨t + 1, Nat.succ_lt_succ ht⟩ =
+        C.layerVals (fun j => LayeredCircuit.evalGate inp (gates0 j)) ⟨t, ht⟩
+  | 0, _ => by
+      ext j
+      conv_lhs => unfold LayeredCircuit.layerVals
+      conv_rhs => unfold LayeredCircuit.layerVals
+      dsimp only [prependLayer]
+      unfold LayeredCircuit.layerVals
+      rfl
+  | t + 1, ht => by
+      have ih := layerVals_prependLayer gates0 C inp t (by omega)
+      ext j
+      conv_lhs => unfold LayeredCircuit.layerVals
+      conv_rhs => unfold LayeredCircuit.layerVals
+      rw [ih]
+      rfl
+
+private lemma eval_prependLayer {m m' k : ℕ}
+    (gates0 : Fin m' → GateOp m) (C : LayeredCircuit m' k) (inp : Fin m → F2) :
+    (prependLayer gates0 C).eval inp =
+      C.eval (fun j => LayeredCircuit.evalGate inp (gates0 j)) :=
+  congrFun (layerVals_prependLayer gates0 C inp k (Nat.lt_succ_self k)) C.outWire
+
+private lemma size_prependLayer {m m' k : ℕ}
+    (gates0 : Fin m' → GateOp m) (C : LayeredCircuit m' k) :
+    (prependLayer gates0 C).size = m' + C.size := by
+  unfold LayeredCircuit.size
+  rw [Fin.sum_univ_succ]
+  have h0 : (prependLayer gates0 C).width (0 : Fin (k + 1)).succ = m' := C.width_zero
+  have hs : ∀ τ : Fin k, (prependLayer gates0 C).width τ.succ.succ = C.width τ.succ :=
+    fun _ => rfl
+  rw [h0]
+  simp_rw [hs]
+
+private lemma isLinear_prependLayer {m m' k : ℕ}
+    {gates0 : Fin m' → GateOp m} {C : LayeredCircuit m' k}
+    (hg : ∀ j, (gates0 j).IsLinear) (hC : C.IsLinear) :
+    (prependLayer gates0 C).IsLinear := by
+  intro τ
+  rcases τ with ⟨_ | t, ht⟩
+  · intro j; exact hg (Fin.cast C.width_zero j)
+  · intro j; exact hC ⟨t, by omega⟩ j
+
+private def pairXorGates (m : ℕ) (j : Fin ((m + 1) / 2)) : GateOp m :=
+  if h : 2 * j.1 + 1 < m then
+    .xorGate ⟨2 * j.1, by omega⟩ ⟨2 * j.1 + 1, h⟩
+  else
+    .pass ⟨2 * j.1, by omega⟩
+
+private lemma isLinear_pairXorGates (m : ℕ) (j : Fin ((m + 1) / 2)) :
+    (pairXorGates m j).IsLinear := by
+  dsimp [pairXorGates]
+  split_ifs <;> trivial
+
+private lemma sum_evalGate_pairXorGates :
+    ∀ (m : ℕ) (inp : Fin m → F2),
+      (∑ j : Fin ((m + 1) / 2), LayeredCircuit.evalGate inp (pairXorGates m j)) =
+        ∑ i : Fin m, inp i
+  | 0, _ => by simp
+  | 1, inp => by
+      rw [Fin.sum_univ_one, Fin.sum_univ_one]
+      simp [pairXorGates, LayeredCircuit.evalGate]
+  | m + 2, inp => by
+      have hdiv : (m + 2 + 1) / 2 = (m + 1) / 2 + 1 := by omega
+      let e : Fin ((m + 1) / 2 + 1) ≃ Fin ((m + 2 + 1) / 2) := finCongr hdiv.symm
+      have hsum_e :
+          (∑ j : Fin ((m + 2 + 1) / 2), LayeredCircuit.evalGate inp (pairXorGates (m + 2) j)) =
+          (LayeredCircuit.evalGate inp (pairXorGates (m + 2) (e 0))) +
+            ∑ j' : Fin ((m + 1) / 2),
+              LayeredCircuit.evalGate inp (pairXorGates (m + 2) (e j'.succ)) := by
+        rw [← Equiv.sum_comp e, Fin.sum_univ_succ]
+      rw [hsum_e]
+      have h0 :
+          LayeredCircuit.evalGate inp (pairXorGates (m + 2) (e 0)) =
+            inp 0 + inp (Fin.succ 0) := by
+        have h0v : (e 0).1 = 0 := rfl
+        dsimp only [pairXorGates]
+        rw [dif_pos (by omega : 2 * (e 0).1 + 1 < m + 2)]
+        dsimp only [LayeredCircuit.evalGate]
+        have hi0 : (⟨2 * (e 0).1, by omega⟩ : Fin (m + 2)) = 0 := by ext; simp [h0v]
+        have hi1 : (⟨2 * (e 0).1 + 1, by omega⟩ : Fin (m + 2)) = Fin.succ 0 := by ext; simp [h0v]
+        rw [hi0, hi1]
+      have hsucc : ∀ j' : Fin ((m + 1) / 2),
+          LayeredCircuit.evalGate inp (pairXorGates (m + 2) (e j'.succ)) =
+            LayeredCircuit.evalGate (fun i : Fin m => inp i.succ.succ) (pairXorGates m j') := by
+        intro j'
+        have hval : (e j'.succ).1 = j'.1 + 1 := rfl
+        dsimp only [pairXorGates]
+        by_cases hlt : 2 * j'.1 + 1 < m
+        · rw [dif_pos (by omega : 2 * (e j'.succ).1 + 1 < m + 2), dif_pos hlt]
+          rfl
+        · rw [dif_neg (by omega : ¬ (2 * (e j'.succ).1 + 1 < m + 2)), dif_neg hlt]
+          rfl
+      simp_rw [h0, hsucc, sum_evalGate_pairXorGates m (fun i => inp i.succ.succ)]
+      rw [Fin.sum_univ_succ, Fin.sum_univ_succ, add_assoc]
+
+private def xorTreeOfPow : ∀ (k m : ℕ), 1 ≤ m → m ≤ 2 ^ k → LayeredCircuit m k
+  | 0, m, hm1, _ =>
+      { width := fun _ => m
+        width_zero := rfl
+        width_last_pos := hm1
+        gates := fun τ => Fin.elim0 τ
+        outWire := ⟨0, hm1⟩ }
+  | k + 1, m, _hm1, hmk =>
+      let m' := (m + 1) / 2
+      have hm'1 : 1 ≤ m' := by dsimp [m']; omega
+      have hm'k : m' ≤ 2 ^ k := by
+        dsimp [m']
+        rw [pow_succ'] at hmk
+        omega
+      prependLayer (pairXorGates m) (xorTreeOfPow k m' hm'1 hm'k)
+
+private lemma xorTreeOfPow_props :
+    ∀ (k m : ℕ) (hm1 : 1 ≤ m) (hmk : m ≤ 2 ^ k),
+      (xorTreeOfPow k m hm1 hmk).IsLinear ∧
+      (xorTreeOfPow k m hm1 hmk).size ≤ 2 * (m - 1) + k ∧
+      ∀ inp : Fin m → F2, (xorTreeOfPow k m hm1 hmk).eval inp = ∑ i : Fin m, inp i
+  | 0, m, hm1, hmk => by
+      have hm_eq : m = 1 := by simp at hmk; omega
+      subst hm_eq
+      refine ⟨fun τ => Fin.elim0 τ, by simp [xorTreeOfPow, LayeredCircuit.size], fun inp => ?_⟩
+      rw [Fin.sum_univ_one]
+      dsimp only [LayeredCircuit.eval, xorTreeOfPow]
+      unfold LayeredCircuit.layerVals
+      rfl
+  | k + 1, m, hm1, hmk => by
+      let m' := (m + 1) / 2
+      have hm'1 : 1 ≤ m' := by dsimp [m']; omega
+      have hm'k : m' ≤ 2 ^ k := by dsimp [m']; rw [pow_succ'] at hmk; omega
+      obtain ⟨hlin, hsz, hev⟩ := xorTreeOfPow_props k m' hm'1 hm'k
+      refine ⟨isLinear_prependLayer (isLinear_pairXorGates m) hlin, ?_, fun inp => ?_⟩
+      · rw [xorTreeOfPow, size_prependLayer]
+        dsimp [m'] at hsz ⊢
+        omega
+      · rw [xorTreeOfPow, eval_prependLayer, hev, sum_evalGate_pairXorGates]
+
+private def remapGateOpB5 {w w' : ℕ} (f : Fin w → Fin w') : GateOp w → GateOp w'
+  | .pass i => .pass (f i)
+  | .xorGate i₀ i₁ => .xorGate (f i₀) (f i₁)
+  | .nandGate i₀ i₁ => .nandGate (f i₀) (f i₁)
+
+private def pullInputsWidth {m k : ℕ} (B : ℕ) (C : LayeredCircuit m (k + 1)) :
+    Fin ((k + 1) + 1) → ℕ
+  | ⟨0, _⟩ => B
+  | ⟨t + 1, ht⟩ => C.width ⟨t + 1, ht⟩
+
+private def pullInputsCircuit {B m : ℕ} (hB : 1 ≤ B) (sel : Fin m → Fin B) :
+    ∀ {k : ℕ}, LayeredCircuit m k → LayeredCircuit B k
+  | 0, C =>
+      { width := fun _ => B
+        width_zero := rfl
+        width_last_pos := hB
+        gates := fun τ => Fin.elim0 τ
+        outWire := sel (Fin.cast C.width_zero C.outWire) }
+  | _ + 1, C =>
+      { width := pullInputsWidth B C
+        width_zero := rfl
+        width_last_pos := C.width_last_pos
+        gates
+          | ⟨0, h0⟩ => fun j =>
+              remapGateOpB5 (fun i => sel (Fin.cast C.width_zero i)) (C.gates ⟨0, h0⟩ j)
+          | ⟨t + 1, ht⟩ => C.gates ⟨t + 1, ht⟩
+        outWire := C.outWire }
+
+private lemma pullInputsCircuit_props {B m : ℕ} (hB : 1 ≤ B) (sel : Fin m → Fin B) :
+    ∀ {k : ℕ} (C : LayeredCircuit m k),
+      (C.IsLinear → (pullInputsCircuit hB sel C).IsLinear) ∧
+      (pullInputsCircuit hB sel C).size = C.size ∧
+      ∀ x : Fin B → F2, (pullInputsCircuit hB sel C).eval x = C.eval (fun i => x (sel i))
+  | 0, C =>
+      ⟨fun _ τ => Fin.elim0 τ,
+       by simp [pullInputsCircuit, LayeredCircuit.size],
+       fun _ => by
+         unfold LayeredCircuit.eval pullInputsCircuit
+         conv_lhs => unfold LayeredCircuit.layerVals
+         conv_rhs => unfold LayeredCircuit.layerVals
+         rfl⟩
+  | k + 1, C => by
+      refine ⟨?_, ?_, ?_⟩
+      · intro hLin τ
+        rcases τ with ⟨_ | t, ht⟩
+        · intro j
+          have h0 : (C.gates ⟨0, ht⟩ j).IsLinear := hLin ⟨0, ht⟩ j
+          dsimp only [pullInputsCircuit]
+          rcases hg : C.gates ⟨0, ht⟩ j with i | ⟨i₀, i₁⟩ | ⟨i₀, i₁⟩
+          · trivial
+          · trivial
+          · rw [hg] at h0; exact h0
+        · intro j; exact hLin ⟨t + 1, ht⟩ j
+      · rfl
+      · intro x
+        have hlay : ∀ (t : ℕ) (ht : t < k + 1),
+            (pullInputsCircuit hB sel C).layerVals x ⟨t + 1, Nat.succ_lt_succ ht⟩ =
+              C.layerVals (fun i => x (sel i)) ⟨t + 1, Nat.succ_lt_succ ht⟩ := by
+          intro t
+          induction t with
+          | zero =>
+              intro ht
+              ext j
+              conv_lhs => unfold LayeredCircuit.layerVals
+              conv_rhs => unfold LayeredCircuit.layerVals
+              dsimp only [pullInputsCircuit]
+              conv_lhs => unfold LayeredCircuit.layerVals
+              conv_rhs => unfold LayeredCircuit.layerVals
+              cases C.gates ⟨0, ht⟩ j <;> rfl
+          | succ t ih =>
+              intro ht
+              ext j
+              conv_lhs => unfold LayeredCircuit.layerVals
+              conv_rhs => unfold LayeredCircuit.layerVals
+              rw [ih (by omega)]
+              rfl
+        exact congrFun (hlay k (Nat.lt_succ_self k)) C.outWire
+
+/-- Balanced binary XOR tree on `B ≥ 1` inputs of exact depth `L = ⌈log₂ B⌉ = Nat.clog 2 B`,
+size `≤ 3 * B`, `IsLinear`, computing `∑ i : Fin B, x i` (`construction.tex:126`). -/
+def balancedXorTree {B : ℕ} (hB : 1 ≤ B) : LayeredCircuit B (Nat.clog 2 B) :=
+  xorTreeOfPow (Nat.clog 2 B) B hB (Nat.le_pow_clog (by decide : 1 < 2) B)
+
+/-- Compile any non-zero `B`-input `𝔽₂`-linear form `x ↦ ∑ i : Fin B, c i * x i` (`∃ i, c i ≠ 0`)
+into a balanced binary XOR tree `LayeredCircuit B (Nat.clog 2 B)` of exact depth `L = ⌈log₂ B⌉`
+and size `≤ 3 * B` (`construction.tex:126`). -/
+def compileLinearForm {B : ℕ} (hB : 1 ≤ B) (c : Fin B → F2) (hc : ∃ i, c i ≠ 0) :
+    LayeredCircuit B (Nat.clog 2 B) :=
+  let S : Finset (Fin B) := Finset.univ.filter (fun i => c i ≠ 0)
+  have hS_pos : 1 ≤ S.card :=
+    Finset.card_pos.mpr (let ⟨i₀, hi₀⟩ := hc; ⟨i₀, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hi₀⟩⟩)
+  have hS_le : S.card ≤ B := (Finset.card_le_univ S).trans_eq (Fintype.card_fin B)
+  have hclog : Nat.clog 2 S.card ≤ Nat.clog 2 B := Nat.clog_mono_right 2 hS_le
+  let eS : {i // i ∈ S} ≃ Fin S.card := S.equivFin
+  let sel : Fin S.card → Fin B := fun k => (eS.symm k).1
+  (pullInputsCircuit hB sel (balancedXorTree hS_pos)).padToDepth hclog
+
+theorem compileLinearForm_spec {B : ℕ} (hB : 1 ≤ B) (c : Fin B → F2) (hc : ∃ i, c i ≠ 0) :
+    (compileLinearForm hB c hc).IsLinear ∧
+    (compileLinearForm hB c hc).size ≤ 3 * B ∧
+    (∀ x : Fin B → F2, (compileLinearForm hB c hc).eval x = ∑ i : Fin B, c i * x i) ∧
+    -- Arbitrary (possibly zero) linear form compiles in depth `max 1 (Nat.clog 2 B)` and size `≤ 3 * B`:
+    (∀ c' : Fin B → F2, ∃ C : LayeredCircuit B (max 1 (Nat.clog 2 B)),
+      C.IsLinear ∧ C.size ≤ 3 * B ∧ ∀ x : Fin B → F2, C.eval x = ∑ i : Fin B, c' i * x i) := by
+  have hclogB_le : Nat.clog 2 B ≤ B :=
+    (Nat.clog_le_iff_le_pow (by decide : 1 < 2)).mpr Nat.lt_two_pow_self.le
+  have hcore : ∀ (c' : Fin B → F2) (hc' : ∃ i, c' i ≠ 0),
+      (compileLinearForm hB c' hc').IsLinear ∧
+      (compileLinearForm hB c' hc').size ≤ 2 * (B - 1) + Nat.clog 2 B ∧
+      ∀ x : Fin B → F2, (compileLinearForm hB c' hc').eval x = ∑ i : Fin B, c' i * x i := by
+    intro c' hc'
+    let S : Finset (Fin B) := Finset.univ.filter (fun i => c' i ≠ 0)
+    have hS_pos : 1 ≤ S.card :=
+      Finset.card_pos.mpr (let ⟨i₀, hi₀⟩ := hc'; ⟨i₀, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hi₀⟩⟩)
+    have hS_le : S.card ≤ B := (Finset.card_le_univ S).trans_eq (Fintype.card_fin B)
+    have hclog : Nat.clog 2 S.card ≤ Nat.clog 2 B := Nat.clog_mono_right 2 hS_le
+    let eS : {i // i ∈ S} ≃ Fin S.card := S.equivFin
+    let sel : Fin S.card → Fin B := fun k => (eS.symm k).1
+    obtain ⟨hT_lin, hT_sz, hT_ev⟩ :=
+      xorTreeOfPow_props (Nat.clog 2 S.card) S.card hS_pos (Nat.le_pow_clog (by decide : 1 < 2) S.card)
+    obtain ⟨hP_lin, hP_sz, hP_ev⟩ := pullInputsCircuit_props hB sel (balancedXorTree hS_pos)
+    refine ⟨isLinear_padToDepth hclog (hP_lin hT_lin), ?_, ?_⟩
+    · change ((pullInputsCircuit hB sel (balancedXorTree hS_pos)).padToDepth hclog).size ≤ _
+      rw [LayeredCircuit.size_padToDepth, hP_sz]
+      change (xorTreeOfPow _ _ _ _).size + (Nat.clog 2 B - Nat.clog 2 S.card) ≤ _
+      omega
+    · intro x
+      change ((pullInputsCircuit hB sel (balancedXorTree hS_pos)).padToDepth hclog).eval x = _
+      rw [LayeredCircuit.eval_padToDepth, hP_ev,
+        show balancedXorTree hS_pos = xorTreeOfPow _ _ _ _ from rfl, hT_ev]
+      have hsum_S : (∑ k : Fin S.card, x (sel k)) = ∑ i ∈ S, x i := by
+        rw [← Finset.sum_attach S]
+        exact Equiv.sum_comp eS.symm (fun z => x z.1)
+      rw [hsum_S]
+      symm
+      rw [← Finset.sum_subset (Finset.subset_univ S)]
+      · refine Finset.sum_congr rfl fun i hi => ?_
+        have hne : c' i ≠ 0 := (Finset.mem_filter.mp hi).2
+        rcases f2_eq_zero_or_one (c' i) with h0 | h1
+        · exact (hne h0).elim
+        · rw [h1, one_mul]
+      · intro i _ hnot
+        have h0 : c' i = 0 := by
+          by_contra hne
+          exact hnot (Finset.mem_filter.mpr ⟨Finset.mem_univ i, hne⟩)
+        rw [h0, zero_mul]
+  obtain ⟨hc_lin, hc_sz, hc_ev⟩ := hcore c hc
+  refine ⟨hc_lin, by omega, hc_ev, fun c' => ?_⟩
+  by_cases hc' : ∃ i, c' i ≠ 0
+  · obtain ⟨hl', hs', he'⟩ := hcore c' hc'
+    refine ⟨(compileLinearForm hB c' hc').padToDepth (le_max_right 1 _),
+      isLinear_padToDepth (le_max_right 1 _) hl', ?_, fun x => ?_⟩
+    · rw [LayeredCircuit.size_padToDepth]
+      by_cases hB2 : 2 ≤ B
+      · have hcl1 : 1 ≤ Nat.clog 2 B := by
+          by_contra h0
+          have hle0 : Nat.clog 2 B ≤ 0 := by omega
+          have := (Nat.le_pow_clog (by decide : 1 < 2) B).trans
+            (Nat.pow_le_pow_right (by decide : 0 < 2) hle0)
+          omega
+        omega
+      · have hB1_eq : B = 1 := by omega
+        subst hB1_eq
+        simp only [Nat.clog_one_right] at hs' ⊢
+        omega
+    · rw [LayeredCircuit.eval_padToDepth]
+      exact he' x
+  · push Not at hc'
+    let C0 : LayeredCircuit B 1 :=
+      { width
+          | ⟨0, _⟩ => B
+          | ⟨_ + 1, _⟩ => 1
+        width_zero := rfl
+        width_last_pos := Nat.zero_lt_one
+        gates
+          | ⟨0, _⟩ => fun _ => .xorGate ⟨0, hB⟩ ⟨0, hB⟩
+        outWire := ⟨0, Nat.zero_lt_one⟩ }
+    refine ⟨C0.padToDepth (le_max_left 1 _), ?_, ?_, ?_⟩
+    · refine isLinear_padToDepth (le_max_left 1 _) ?_
+      intro τ; rcases τ with ⟨_ | t, ht⟩
+      · intro _; trivial
+      · omega
+    · rw [LayeredCircuit.size_padToDepth]
+      have hC0_sz : C0.size = 1 := by
+        unfold LayeredCircuit.size; rw [Fin.sum_univ_one]; rfl
+      rw [hC0_sz]
+      omega
+    · intro x
+      rw [LayeredCircuit.eval_padToDepth]
+      have hev0 : C0.eval x = x ⟨0, hB⟩ + x ⟨0, hB⟩ := by
+        unfold LayeredCircuit.eval
+        unfold LayeredCircuit.layerVals
+        dsimp only [C0, LayeredCircuit.evalGate]
+        unfold LayeredCircuit.layerVals
+        rfl
+      rw [hev0, f2_add_self]
+      symm
+      exact Finset.sum_eq_zero fun i _ => by rw [hc' i, zero_mul]
+
+
+/-! ### 4. Two-Block Gate Lookup Bounds (`a ≥ 8`) & `Λ` Growth (`Security.lean`, `security.tex:141`) -/
+
+private lemma choose_div_choose_eq_prod_b5 {n M : ℕ} :
+    ∀ (s : ℕ), s ≤ M →
+      ((n.choose s : ℝ)) / ((M.choose s : ℝ)) =
+        ∏ u ∈ Finset.range s, (((n - u : ℕ) : ℝ) / ((M - u : ℕ) : ℝ))
+  | 0, _ => by simp
+  | s + 1, hs1 => by
+      have hs : s ≤ M := by omega
+      rw [Finset.prod_range_succ, ← choose_div_choose_eq_prod_b5 s hs]
+      have hn_id : (n.choose (s + 1) : ℝ) =
+          (((n - s : ℕ) : ℝ) / ((s + 1 : ℕ) : ℝ)) * (n.choose s : ℝ) := by
+        have hreal : ((n.choose (s + 1) : ℕ) : ℝ) * ((s + 1 : ℕ) : ℝ) =
+            ((n.choose s : ℕ) : ℝ) * ((n - s : ℕ) : ℝ) := by
+          exact_mod_cast Nat.choose_succ_right_eq n s
+        have hs_pos : (0 : ℝ) < ((s + 1 : ℕ) : ℝ) := by positivity
+        rw [div_mul_eq_mul_div, eq_div_iff hs_pos.ne']
+        linarith only [hreal]
+      have hM_id : (M.choose (s + 1) : ℝ) =
+          (((M - s : ℕ) : ℝ) / ((s + 1 : ℕ) : ℝ)) * (M.choose s : ℝ) := by
+        have hreal : ((M.choose (s + 1) : ℕ) : ℝ) * ((s + 1 : ℕ) : ℝ) =
+            ((M.choose s : ℕ) : ℝ) * ((M - s : ℕ) : ℝ) := by
+          exact_mod_cast Nat.choose_succ_right_eq M s
+        have hs_pos : (0 : ℝ) < ((s + 1 : ℕ) : ℝ) := by positivity
+        rw [div_mul_eq_mul_div, eq_div_iff hs_pos.ne']
+        linarith only [hreal]
+      have hMs_pos : (0 : ℝ) < ((M - s : ℕ) : ℝ) := by
+        have : 0 < M - s := by omega
+        exact_mod_cast this
+      have hMc_pos : (0 : ℝ) < (M.choose s : ℝ) := Nat.cast_pos.mpr (Nat.choose_pos hs)
+      have hs_pos : (0 : ℝ) < ((s + 1 : ℕ) : ℝ) := by positivity
+      rw [hn_id, hM_id]
+      field_simp [hMs_pos.ne', hMc_pos.ne', hs_pos.ne']
+
+private lemma prod_range_mul_blocks_b5 (f : ℕ → ℝ) (m : ℕ) :
+    ∀ B : ℕ,
+      (∏ u ∈ Finset.range (B * m), f u) =
+        ∏ b ∈ Finset.range B, ∏ r ∈ Finset.range m, f (b * m + r)
+  | 0 => by simp
+  | B + 1 => by
+      rw [Nat.succ_mul, Finset.prod_range_add, prod_range_mul_blocks_b5 f m B,
+        Finset.prod_range_succ]
+
+private lemma trap_subblock_sq_le {A B m : ℕ} (hB2 : 2 ≤ B) (hBA : B ≤ A) (hm1 : 1 ≤ m)
+    {q : ℝ} (hq0 : 0 ≤ q) :
+    (∏ r ∈ Finset.range m,
+      ((((A * m - r : ℕ) : ℝ) / ((B * m - r : ℕ) : ℝ)) * q)) ^ 2 ≤
+      ((((A : ℝ) / (B : ℝ)) * (((A - 1 : ℕ) : ℝ) / ((B - 1 : ℕ) : ℝ))) * q ^ 2) ^ m := by
+  let g (r : ℕ) : ℝ := (((A * m - r : ℕ) : ℝ) / ((B * m - r : ℕ) : ℝ)) * q
+  let U : ℝ := (((A : ℝ) / (B : ℝ)) * (((A - 1 : ℕ) : ℝ) / ((B - 1 : ℕ) : ℝ))) * q ^ 2
+  have hm_pos : (0 : ℝ) < (m : ℝ) := by exact_mod_cast hm1
+  have hB_pos : (0 : ℝ) < (B : ℝ) := by positivity
+  have hB1_pos : (0 : ℝ) < ((B - 1 : ℕ) : ℝ) := by
+    have : 0 < B - 1 := by omega
+    exact_mod_cast this
+  have hA1_eq : ((A - 1 : ℕ) : ℝ) = (A : ℝ) - 1 := by
+    rw [Nat.cast_sub (by omega : 1 ≤ A), Nat.cast_one]
+  have hB1_eq : ((B - 1 : ℕ) : ℝ) = (B : ℝ) - 1 := by
+    rw [Nat.cast_sub (by omega : 1 ≤ B), Nat.cast_one]
+  have hg_pair : ∀ r : ℕ, r ≤ m → g r * g (m - r) ≤ U := by
+    intro r hrm
+    have hrBm : r ≤ B * m := by nlinarith only [hB2, hrm]
+    have hmrBm : m - r ≤ B * m :=
+      (Nat.sub_le m r).trans (Nat.le_mul_of_pos_left m (by omega))
+    have hrAm : r ≤ A * m := hrBm.trans (Nat.mul_le_mul_right m hBA)
+    have hmrAm : m - r ≤ A * m := hmrBm.trans (Nat.mul_le_mul_right m hBA)
+    have hd1 : (0 : ℝ) < ((B * m - r : ℕ) : ℝ) :=
+      Nat.cast_pos.mpr (Nat.sub_pos_of_lt (by nlinarith only [hB2, hm1, hrm]))
+    have hd2 : (0 : ℝ) < ((B * m - (m - r) : ℕ) : ℝ) :=
+      Nat.cast_pos.mpr (Nat.sub_pos_of_lt (by
+        have hle : m - r ≤ m := Nat.sub_le m r
+        nlinarith only [hB2, hm1, hle]))
+    dsimp [g, U]
+    rw [show ((((A * m - r : ℕ) : ℝ) / ((B * m - r : ℕ) : ℝ)) * q) *
+        ((((A * m - (m - r) : ℕ) : ℝ) / ((B * m - (m - r) : ℕ) : ℝ)) * q) =
+      ((((A * m - r : ℕ) : ℝ) / ((B * m - r : ℕ) : ℝ)) *
+        (((A * m - (m - r) : ℕ) : ℝ) / ((B * m - (m - r) : ℕ) : ℝ))) * q ^ 2 by ring]
+    refine mul_le_mul_of_nonneg_right ?_ (sq_nonneg q)
+    rw [div_mul_div_comm, div_mul_div_comm,
+      div_le_div_iff₀ (mul_pos hd1 hd2) (mul_pos hB_pos hB1_pos)]
+    rw [Nat.cast_sub hrAm, Nat.cast_sub hmrAm, Nat.cast_sub hrBm, Nat.cast_sub hmrBm,
+      Nat.cast_sub hrm, hA1_eq, hB1_eq]
+    push_cast
+    have hid :
+        ((A : ℝ) * ((A : ℝ) - 1)) *
+          (((B : ℝ) * (m : ℝ) - (r : ℝ)) * ((B : ℝ) * (m : ℝ) - ((m : ℝ) - (r : ℝ)))) -
+        (((A : ℝ) * (m : ℝ) - (r : ℝ)) * ((A : ℝ) * (m : ℝ) - ((m : ℝ) - (r : ℝ)))) *
+          ((B : ℝ) * ((B : ℝ) - 1)) =
+        (r : ℝ) * ((m : ℝ) - (r : ℝ)) * (((A : ℝ) - (B : ℝ)) * ((A : ℝ) + (B : ℝ) - 1)) := by
+      ring
+    have hr_le : (r : ℝ) ≤ (m : ℝ) := by exact_mod_cast hrm
+    have hBA_r : (B : ℝ) ≤ (A : ℝ) := by exact_mod_cast hBA
+    have hB2_r : (2 : ℝ) ≤ (B : ℝ) := by exact_mod_cast hB2
+    have hnn : 0 ≤ (r : ℝ) * ((m : ℝ) - (r : ℝ)) * (((A : ℝ) - (B : ℝ)) * ((A : ℝ) + (B : ℝ) - 1)) :=
+      mul_nonneg (mul_nonneg (Nat.cast_nonneg r) (by linarith only [hr_le]))
+        (mul_nonneg (by linarith only [hBA_r]) (by linarith only [hBA_r, hB2_r]))
+    linarith only [hid, hnn]
+  have hg00 : g 0 * g 0 ≤ U := by
+    have hpair0 := hg_pair 0 (Nat.zero_le m)
+    have hg0_le_gm : g 0 ≤ g m := by
+      dsimp [g]
+      refine mul_le_mul_of_nonneg_right ?_ hq0
+      have hd0 : (0 : ℝ) < ((B * m : ℕ) : ℝ) :=
+        Nat.cast_pos.mpr (Nat.mul_pos (by omega) hm1)
+      have hdm : (0 : ℝ) < ((B * m - m : ℕ) : ℝ) :=
+        Nat.cast_pos.mpr (Nat.sub_pos_of_lt (by nlinarith only [hB2, hm1]))
+      rw [div_le_div_iff₀ hd0 hdm,
+        Nat.cast_sub (show m ≤ A * m by nlinarith only [hB2, hBA, hm1]),
+        Nat.cast_sub (show m ≤ B * m by nlinarith only [hB2, hm1])]
+      push_cast
+      have hid0 : ((A : ℝ) * (m : ℝ) - (m : ℝ)) * ((B : ℝ) * (m : ℝ)) -
+          ((A : ℝ) * (m : ℝ)) * ((B : ℝ) * (m : ℝ) - (m : ℝ)) =
+          ((A : ℝ) - (B : ℝ)) * (m : ℝ) ^ 2 := by ring
+      have hBA_r : (B : ℝ) ≤ (A : ℝ) := by exact_mod_cast hBA
+      have hnn0 : 0 ≤ ((A : ℝ) - (B : ℝ)) * (m : ℝ) ^ 2 :=
+        mul_nonneg (by linarith only [hBA_r]) (sq_nonneg _)
+      linarith only [hid0, hnn0]
+    have hg0_nn : 0 ≤ g 0 := by dsimp [g]; positivity
+    exact (mul_le_mul_of_nonneg_left hg0_le_gm hg0_nn).trans (by simpa using hpair0)
+  have hsplit : Finset.range m = insert 0 (Finset.Ico 1 m) := by
+    ext r; simp only [Finset.mem_range, Finset.mem_insert, Finset.mem_Ico]; omega
+  have h0_not : (0 : ℕ) ∉ Finset.Ico 1 m := by simp
+  have hrev : (∏ r ∈ Finset.Ico 1 m, g r) = ∏ r ∈ Finset.Ico 1 m, g (m - r) :=
+    Finset.prod_bij (fun r _ => m - r)
+      (fun r hr => by simp only [Finset.mem_Ico] at hr ⊢; omega)
+      (fun r₁ hr₁ r₂ hr₂ h => by simp only [Finset.mem_Ico] at hr₁ hr₂; omega)
+      (fun r hr => ⟨m - r, by simp only [Finset.mem_Ico] at hr ⊢; omega,
+        by simp only [Finset.mem_Ico] at hr; omega⟩)
+      (fun r hr => by congr 1; simp only [Finset.mem_Ico] at hr; omega)
+  change (∏ r ∈ Finset.range m, g r) ^ 2 ≤ U ^ m
+  rw [sq, hsplit, Finset.prod_insert h0_not]
+  conv_lhs => rhs; rw [hrev]
+  rw [show (g 0 * ∏ r ∈ Finset.Ico 1 m, g r) * (g 0 * ∏ r ∈ Finset.Ico 1 m, g (m - r)) =
+      (g 0 * g 0) * ((∏ r ∈ Finset.Ico 1 m, g r) * (∏ r ∈ Finset.Ico 1 m, g (m - r))) by ring,
+    ← Finset.prod_mul_distrib]
+  have hIco_le : (∏ r ∈ Finset.Ico 1 m, (g r * g (m - r))) ≤ U ^ (m - 1) := by
+    calc
+      (∏ r ∈ Finset.Ico 1 m, (g r * g (m - r)))
+        ≤ ∏ _r ∈ Finset.Ico 1 m, U :=
+          Finset.prod_le_prod
+            (fun r _ => mul_nonneg (by dsimp [g]; positivity) (by dsimp [g]; positivity))
+            (fun r hr => hg_pair r (by simp only [Finset.mem_Ico] at hr; omega))
+      _ = U ^ (m - 1) := by rw [Finset.prod_const, Nat.card_Ico]
+  calc
+    (g 0 * g 0) * ∏ r ∈ Finset.Ico 1 m, (g r * g (m - r))
+      ≤ U * U ^ (m - 1) :=
+        mul_le_mul hg00 hIco_le
+          (Finset.prod_nonneg fun r _ =>
+            mul_nonneg (by dsimp [g]; positivity) (by dsimp [g]; positivity))
+          (by dsimp [U]; positivity)
+    _ = U ^ m := by
+        rw [← pow_succ', show m - 1 + 1 = m by omega]
+
+private lemma trap24_choose_bound {D_op M pw twoE m : ℕ} {q Kinv : ℝ}
+    (hm1 : 1 ≤ m) (h24 : 24 < D_op) (hD256 : D_op ≤ 256) (hDM : D_op * m ≤ M)
+    (hq0 : 0 ≤ q) (hK0 : 0 ≤ Kinv) (hpw : 1 ≤ pw)
+    (hP2 :
+      (∏ b ∈ Finset.range 24,
+        ((((256 - b : ℕ) : ℝ) / ((D_op - b : ℕ) : ℝ)) *
+          (((256 - (b + 1) : ℕ) : ℝ) / ((D_op - (b + 1) : ℕ) : ℝ)) * q ^ 2)) ≤ Kinv)
+    (hKpw : Kinv ^ pw ≤ ((1 / 2 : ℝ)) ^ twoE) :
+    (((256 * m).choose (24 * m) : ℝ) * q ^ (24 * m)) / ((M.choose (24 * m) : ℝ)) ≤
+      (2 : ℝ) ^ (-((twoE : ℝ) / ((512 * pw : ℕ) : ℝ)) * ((256 * m : ℕ) : ℝ)) := by
+  have hsM : 24 * m ≤ M := (Nat.mul_le_mul_right m h24.le).trans hDM
+  rw [mul_div_right_comm, choose_div_choose_eq_prod_b5 (24 * m) hsM]
+  have hq_prod : q ^ (24 * m) = ∏ _u ∈ Finset.range (24 * m), q := by simp
+  rw [hq_prod, ← Finset.prod_mul_distrib, prod_range_mul_blocks_b5 _ m 24]
+  let lhs := ∏ b ∈ Finset.range 24, ∏ r ∈ Finset.range m,
+    ((((256 * m - (b * m + r) : ℕ) : ℝ) / ((M - (b * m + r) : ℕ) : ℝ)) * q)
+  have hlhs_nn : 0 ≤ lhs :=
+    Finset.prod_nonneg fun _ _ => Finset.prod_nonneg fun _ _ => by positivity
+  let P2 := ∏ b ∈ Finset.range 24,
+    ((((256 - b : ℕ) : ℝ) / ((D_op - b : ℕ) : ℝ)) *
+      (((256 - (b + 1) : ℕ) : ℝ) / ((D_op - (b + 1) : ℕ) : ℝ)) * q ^ 2)
+  have hsq_le : lhs ^ 2 ≤ P2 ^ m := by
+    dsimp [lhs, P2]
+    rw [← Finset.prod_pow, ← Finset.prod_pow]
+    refine Finset.prod_le_prod
+      (fun _ _ => sq_nonneg _)
+      (fun b hb => ?_)
+    have hb24 : b < 24 := Finset.mem_range.mp hb
+    have hstep1 :
+        (∏ r ∈ Finset.range m,
+          ((((256 * m - (b * m + r) : ℕ) : ℝ) / ((M - (b * m + r) : ℕ) : ℝ)) * q)) ≤
+        ∏ r ∈ Finset.range m,
+          (((((256 - b) * m - r : ℕ) : ℝ) / (((D_op - b) * m - r : ℕ) : ℝ)) * q) := by
+      refine Finset.prod_le_prod (fun _ _ => by positivity) fun r hr => ?_
+      have hr_lt : r < m := Finset.mem_range.mp hr
+      have hnum_eq : 256 * m - (b * m + r) = (256 - b) * m - r := by
+        rw [Nat.sub_mul]; omega
+      have hden_eq : D_op * m - (b * m + r) = (D_op - b) * m - r := by
+        rw [Nat.sub_mul]; omega
+      rw [hnum_eq, ← hden_eq]
+      refine mul_le_mul_of_nonneg_right ?_ hq0
+      have hu_lt : b * m + r < D_op * m := by
+        calc b * m + r < b * m + m := Nat.add_lt_add_left hr_lt _
+          _ = (b + 1) * m := by ring
+          _ ≤ D_op * m := Nat.mul_le_mul_right m (by omega)
+      have hd_pos : (0 : ℝ) < ((D_op * m - (b * m + r) : ℕ) : ℝ) := by
+        have : 0 < D_op * m - (b * m + r) := Nat.sub_pos_of_lt hu_lt
+        exact_mod_cast this
+      have hle_den : ((D_op * m - (b * m + r) : ℕ) : ℝ) ≤ ((M - (b * m + r) : ℕ) : ℝ) := by
+        exact_mod_cast Nat.sub_le_sub_right hDM (b * m + r)
+      exact div_le_div_of_nonneg_left (Nat.cast_nonneg _) hd_pos hle_den
+    have h1 := pow_le_pow_left₀ (Finset.prod_nonneg fun _ _ => by positivity) hstep1 2
+    have h2 := trap_subblock_sq_le (A := 256 - b) (B := D_op - b) (m := m)
+      (by omega) (by omega) hm1 hq0
+    have hsubA : 256 - b - 1 = 256 - (b + 1) := by omega
+    have hsubB : D_op - b - 1 = D_op - (b + 1) := by omega
+    rw [hsubA, hsubB] at h2
+    exact h1.trans h2
+  have hlhs_2pw : lhs ^ (2 * pw) ≤ ((1 / 2 : ℝ)) ^ (twoE * m) := by
+    rw [pow_mul, pow_mul ((1 / 2 : ℝ)) twoE m]
+    calc
+      (lhs ^ 2) ^ pw ≤ (P2 ^ m) ^ pw :=
+        pow_le_pow_left₀ (sq_nonneg _) hsq_le pw
+      _ = (P2 ^ pw) ^ m := by rw [← pow_mul, mul_comm m pw, pow_mul]
+      _ ≤ (Kinv ^ pw) ^ m :=
+        pow_le_pow_left₀ (pow_nonneg (Finset.prod_nonneg fun _ _ => by positivity) _)
+          (pow_le_pow_left₀ (Finset.prod_nonneg fun _ _ => by positivity) hP2 pw) m
+      _ ≤ (((1 / 2 : ℝ)) ^ twoE) ^ m :=
+        pow_le_pow_left₀ (pow_nonneg hK0 pw) hKpw m
+  have hrhs_pow :
+      ((2 : ℝ) ^ (-((twoE : ℝ) / ((512 * pw : ℕ) : ℝ)) * ((256 * m : ℕ) : ℝ))) ^ (2 * pw) =
+        ((1 / 2 : ℝ)) ^ (twoE * m) := by
+    rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+    have hpw_pos : (0 : ℝ) < (pw : ℝ) := by exact_mod_cast hpw
+    have hexp :
+        (-((twoE : ℝ) / ((512 * pw : ℕ) : ℝ)) * ((256 * m : ℕ) : ℝ)) * ((2 * pw : ℕ) : ℝ) =
+          -((twoE * m : ℕ) : ℝ) := by
+      push_cast
+      field_simp [hpw_pos.ne']
+      ring
+    rw [hexp, Real.rpow_neg (by norm_num), Real.rpow_natCast, one_div, inv_pow]
+  by_contra hgt
+  push Not at hgt
+  have hgt_pow :
+      ((2 : ℝ) ^ (-((twoE : ℝ) / ((512 * pw : ℕ) : ℝ)) * ((256 * m : ℕ) : ℝ))) ^ (2 * pw) <
+        lhs ^ (2 * pw) :=
+    pow_lt_pow_left₀ hgt (Real.rpow_nonneg (by norm_num) _) (by omega)
+  rw [hrhs_pow] at hgt_pow
+  linarith only [hlhs_2pw, hgt_pow]
+
+/-- **Explicit Numerical Gate-Lookup & Universal-Closure Exponent Bounds**
+(`security.tex:141`, Corollary 7.6(b)(ii) proof):
+1. For every `a ≥ 8` (`n = 2^a`, `s = 3n / 32`, `p = ermRate (prmHMask a) (prmLSum a)`):
+   - `gateLookupErr ... .nand ≤ 2^{-0.0230 n}`
+   - `gateLookupErr ... .ref  ≤ 2^{-0.0226 n}`
+   - `gateLookupErr ... .xor  ≤ 2^{-0.0504 n}`
+2. For every `a ≥ 9` (`n = 2^a`, `κ = ⌊0.002 n⌋`):
+   `1 ≤ κ` and `(4n + κ) / 511 < 0.0083 n`. -/
+theorem cor_fhe_cpa_part_b2_lookup_bounds :
+    (∀ {a : ℕ}, 8 ≤ a →
+      let n : ℕ := 2 ^ a
+      let s : TableOp → ℕ := fun _ => 3 * (2 ^ (a - 5))
+      let p := ermRate (prmHMask a) (prmLSum a)
+      gateLookupErr n s p 8 4 (3 / 16 : ℝ) (15 / 64 : ℝ) .nand ≤
+        (2 : ℝ) ^ (-(230 / 10000 : ℝ) * (n : ℝ)) ∧
+      gateLookupErr n s p 8 4 (3 / 16 : ℝ) (15 / 64 : ℝ) .ref ≤
+        (2 : ℝ) ^ (-(226 / 10000 : ℝ) * (n : ℝ)) ∧
+      gateLookupErr n s p 8 4 (3 / 16 : ℝ) (15 / 64 : ℝ) .xor ≤
+        (2 : ℝ) ^ (-(504 / 10000 : ℝ) * (n : ℝ))) ∧
+    (∀ {a : ℕ}, 9 ≤ a →
+      let n : ℕ := 2 ^ a
+      let κ : ℕ := Nat.floor ((2 / 1000 : ℝ) * (n : ℝ))
+      1 ≤ κ ∧ (((4 * n + κ : ℕ) : ℝ) / 511) < (83 / 10000 : ℝ) * (n : ℝ)) := by
+  have hP2_ref :
+      (∏ b ∈ Finset.range 24,
+        ((((256 - b : ℕ) : ℝ) / ((48 - b : ℕ) : ℝ)) *
+          (((256 - (b + 1) : ℕ) : ℝ) / ((48 - (b + 1) : ℕ) : ℝ)) * (12245 / 100000 : ℝ) ^ 2)) ≤
+        (1 / 3110 : ℝ) := by
+    simp only [Finset.prod_range_succ, Finset.prod_range_zero]
+    norm_num
+  have hP2_xor :
+      (∏ b ∈ Finset.range 24,
+        ((((256 - b : ℕ) : ℝ) / ((60 - b : ℕ) : ℝ)) *
+          (((256 - (b + 1) : ℕ) : ℝ) / ((60 - (b + 1) : ℕ) : ℝ)) * (13405 / 100000 : ℝ) ^ 2)) ≤
+        (1 / 60500000 : ℝ) := by
+    simp only [Finset.prod_range_succ, Finset.prod_range_zero]
+    norm_num
+  have hP2_nand :
+      (∏ b ∈ Finset.range 24,
+        ((((256 - b : ℕ) : ℝ) / ((60 - b : ℕ) : ℝ)) *
+          (((256 - (b + 1) : ℕ) : ℝ) / ((60 - (b + 1) : ℕ) : ℝ)) * (16415 / 100000 : ℝ) ^ 2)) ≤
+        (1 / 3625 : ℝ) := by
+    simp only [Finset.prod_range_succ, Finset.prod_range_zero]
+    norm_num
+  refine ⟨?_, ?_⟩
+  · intro a ha
+    dsimp only
+    let m : ℕ := 2 ^ (a - 8)
+    have hm1 : 1 ≤ m := Nat.one_le_pow _ _ (by decide)
+    have hn_eq : 2 ^ a = 256 * m := by
+      dsimp [m]
+      have hsplit : a = 8 + (a - 8) := by omega
+      conv_lhs => rw [hsplit, pow_add]
+      norm_num
+    have hs_eq : 3 * (2 ^ (a - 5)) = 24 * m := by
+      dsimp [m]
+      have hsplit : a - 5 = 3 + (a - 8) := by omega
+      rw [hsplit, pow_add]
+      ring
+    have hrates := calibrated_rates_lt ha
+    have hp_nn : 0 ≤ ermRate (prmHMask a) (prmLSum a) :=
+      ermRate_nonneg (by have := prmHMask_ge_ten ha; omega) (prmLSum a)
+    have hM48 : 48 * m ≤ Nat.floor ((3 / 16 : ℝ) * ((2 ^ a : ℕ) : ℝ)) + 1 := by
+      have h1 : ((48 * m : ℕ) : ℝ) ≤ (3 / 16 : ℝ) * ((2 ^ a : ℕ) : ℝ) := by
+        rw [hn_eq]; push_cast; linarith
+      exact Nat.le_succ_of_le (Nat.le_floor h1)
+    have hM60 : 60 * m ≤ Nat.floor ((15 / 64 : ℝ) * ((2 ^ a : ℕ) : ℝ)) + 1 := by
+      have h1 : ((60 * m : ℕ) : ℝ) ≤ (15 / 64 : ℝ) * ((2 ^ a : ℕ) : ℝ) := by
+        rw [hn_eq]; push_cast; linarith
+      exact Nat.le_succ_of_le (Nat.le_floor h1)
+    refine ⟨?_, ?_, ?_⟩
+    · -- `.nand ≤ 2^{-0.0230 n}` (`59 / 2560 ≥ 230 / 10000`):
+      unfold gateLookupErr
+      dsimp only [tableOpRate, tableOpDelta]
+      have hp0 : 0 ≤ pNandRate (ermRate (prmHMask a) (prmLSum a)) 4 (3 / 16 : ℝ) :=
+        add_nonneg hp_nn (mul_nonneg (by norm_num)
+          (majFailProb_nonneg (by decide) (by norm_num) (by norm_num)))
+      have hden_pos : (0 : ℝ) < (((Nat.floor ((15 / 64 : ℝ) * ((2 ^ a : ℕ) : ℝ)) + 1).choose (24 * m) : ℕ) : ℝ) :=
+        Nat.cast_pos.mpr (Nat.choose_pos ((Nat.mul_le_mul_right m (by decide : 24 ≤ 60)).trans hM60))
+      rw [hs_eq]
+      refine (div_le_div_of_nonneg_right
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hp0 hrates.2.2.2.le _) (Nat.cast_nonneg _))
+        hden_pos.le).trans ?_
+      have hb := trap24_choose_bound (D_op := 60) (pw := 5) (twoE := 59) hm1
+        (by decide) (by decide) hM60 (by norm_num) (by norm_num) (by decide) hP2_nand (by norm_num)
+      rw [← hn_eq] at hb
+      refine hb.trans ?_
+      refine Real.rpow_le_rpow_of_exponent_le (by norm_num) ?_
+      exact mul_le_mul_of_nonneg_right (by push_cast; norm_num) (Nat.cast_nonneg _)
+    · -- `.ref ≤ 2^{-0.0226 n}` (`58 / 2560 ≥ 226 / 10000`):
+      unfold gateLookupErr
+      dsimp only [tableOpRate, tableOpDelta]
+      have hp0 : 0 ≤ pRefRate (ermRate (prmHMask a) (prmLSum a)) 8 (15 / 64 : ℝ) :=
+        add_nonneg hp_nn (majFailProb_nonneg (by decide) (by norm_num) (by norm_num))
+      have hden_pos : (0 : ℝ) < (((Nat.floor ((3 / 16 : ℝ) * ((2 ^ a : ℕ) : ℝ)) + 1).choose (24 * m) : ℕ) : ℝ) :=
+        Nat.cast_pos.mpr (Nat.choose_pos ((Nat.mul_le_mul_right m (by decide : 24 ≤ 48)).trans hM48))
+      rw [hs_eq]
+      refine (div_le_div_of_nonneg_right
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hp0 hrates.2.1.le _) (Nat.cast_nonneg _))
+        hden_pos.le).trans ?_
+      have hb := trap24_choose_bound (D_op := 48) (pw := 5) (twoE := 58) hm1
+        (by decide) (by decide) hM48 (by norm_num) (by norm_num) (by decide) hP2_ref (by norm_num)
+      rw [← hn_eq] at hb
+      refine hb.trans ?_
+      refine Real.rpow_le_rpow_of_exponent_le (by norm_num) ?_
+      exact mul_le_mul_of_nonneg_right (by push_cast; norm_num) (Nat.cast_nonneg _)
+    · -- `.xor ≤ 2^{-0.0504 n}` (`155 / 3072 ≥ 504 / 10000`):
+      unfold gateLookupErr
+      dsimp only [tableOpRate, tableOpDelta]
+      have hp0 : 0 ≤ pXorRate (ermRate (prmHMask a) (prmLSum a)) 8 (15 / 64 : ℝ) :=
+        add_nonneg hp_nn (mul_nonneg (by norm_num)
+          (majFailProb_nonneg (by decide) (by norm_num) (by norm_num)))
+      have hden_pos : (0 : ℝ) < (((Nat.floor ((15 / 64 : ℝ) * ((2 ^ a : ℕ) : ℝ)) + 1).choose (24 * m) : ℕ) : ℝ) :=
+        Nat.cast_pos.mpr (Nat.choose_pos ((Nat.mul_le_mul_right m (by decide : 24 ≤ 60)).trans hM60))
+      rw [hs_eq]
+      refine (div_le_div_of_nonneg_right
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hp0 hrates.2.2.1.le _) (Nat.cast_nonneg _))
+        hden_pos.le).trans ?_
+      have hb := trap24_choose_bound (D_op := 60) (pw := 6) (twoE := 155) hm1
+        (by decide) (by decide) hM60 (by norm_num) (by norm_num) (by decide) hP2_xor (by norm_num)
+      rw [← hn_eq] at hb
+      refine hb.trans ?_
+      refine Real.rpow_le_rpow_of_exponent_le (by norm_num) ?_
+      exact mul_le_mul_of_nonneg_right (by push_cast; norm_num) (Nat.cast_nonneg _)
+  · intro a ha
+    dsimp only
+    let n : ℕ := 2 ^ a
+    have hn512 : (512 : ℝ) ≤ (n : ℝ) := by
+      have : 512 ≤ n := by
+        calc 512 = 2 ^ 9 := by norm_num
+          _ ≤ 2 ^ a := Nat.pow_le_pow_right (by decide) ha
+      exact_mod_cast this
+    have hκ1 : 1 ≤ Nat.floor ((2 / 1000 : ℝ) * (n : ℝ)) :=
+      Nat.le_floor (by exact_mod_cast (show (1 : ℝ) ≤ _ by linarith only [hn512]))
+    have hκ_le : (Nat.floor ((2 / 1000 : ℝ) * (n : ℝ)) : ℝ) ≤ (2 / 1000 : ℝ) * (n : ℝ) :=
+      Nat.floor_le (by positivity)
+    refine ⟨hκ1, ?_⟩
+    change (((4 * n + Nat.floor ((2 / 1000 : ℝ) * (n : ℝ)) : ℕ) : ℝ) / 511) <
+      (83 / 10000 : ℝ) * (n : ℝ)
+    rw [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]
+    linarith only [hn512, hκ_le]
+
+/-- **Two-Sided `Θ` Growth of `Λ_{\mathrm{bin}}` and `Λ_{\mathrm{2blk}}` in Corollary 7.6(b)**
+(`security.tex:141`):
+1. Along `a = aPartB1 c₁` (`c₁ > 0`), `prmLambdaReal a dStar_bin = Θ(log₂² λ / log₂ log₂ λ)`;
+2. Along `a = aPartB2 c₂` (`c₂ > 0`), `prmLambdaReal a dStar_2blk = Θ(log₂³ λ / (log₂ log₂ λ)³)`. -/
+theorem partB_lambda_growth {c₁ c₂ : ℝ} (hc₁ : 0 < c₁) (hc₂ : 0 < c₂) :
+    Asymptotics.IsTheta Filter.atTop
+      (fun lam : ℕ =>
+        prmLambdaReal (aPartB1 c₁ lam)
+          (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).dStar)
+      (fun lam : ℕ =>
+        (Real.logb 2 (lam : ℝ)) ^ 2 / Real.logb 2 (Real.logb 2 (lam : ℝ))) ∧
+    Asymptotics.IsTheta Filter.atTop
+      (fun lam : ℕ =>
+        prmLambdaReal (aPartB2 c₂ lam)
+          (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).dStar)
+      (fun lam : ℕ =>
+        (Real.logb 2 (lam : ℝ)) ^ 3 / (Real.logb 2 (Real.logb 2 (lam : ℝ))) ^ 3) := by
+  have hLambda_eq_of_ge32 : ∀ {a dStar : ℕ}, 32 ≤ a → dStar ≤ a →
+      prmLambdaReal a dStar = ((prmLSum a * dStar : ℕ) : ℝ) := by
+    intro a dStar ha32 hda
+    unfold prmLambdaReal
+    refine min_eq_left ?_
+    have ha_pos : (0 : ℝ) < (a : ℝ) := by positivity
+    rw [le_div_iff₀ ha_pos]
+    have hL : prmLSum a ≤ a ^ 3 := prmLSum_le_cube (by omega)
+    have hprod : prmLSum a * dStar * a ≤ 2 ^ a := by
+      calc
+        prmLSum a * dStar * a ≤ a ^ 3 * a * a :=
+          Nat.mul_le_mul_right a (Nat.mul_le_mul hL hda)
+        _ = a ^ 5 := by ring
+        _ ≤ 2 ^ a := pow_five_le_two_pow ha32
+    have hr : ((prmLSum a * dStar * a : ℕ) : ℝ) ≤ ((2 ^ a : ℕ) : ℝ) := by exact_mod_cast hprod
+    exact (le_of_eq (by push_cast; ring)).trans hr
+  have hLSum_bnds : ∀ {a : ℕ}, 8 ≤ a →
+      (a : ℝ) ^ 3 / 4 ≤ (prmLSum a : ℝ) ∧ (prmLSum a : ℝ) ≤ (a : ℝ) ^ 3 := by
+    intro a ha8
+    refine ⟨?_, by exact_mod_cast prmLSum_le_cube (show 2 ≤ a by omega)⟩
+    unfold prmLSum
+    have h1 : a ^ 3 ≤ 4 * ((a ^ 3 + 3) / 4) := by omega
+    have h1r : ((a ^ 3 : ℕ) : ℝ) ≤ 4 * ((((a ^ 3 + 3) / 4 : ℕ) : ℝ)) := by exact_mod_cast h1
+    push_cast at h1r
+    linarith only [h1r]
+  refine ⟨?_, ?_⟩
+  · -- Part 1: `Λ_bin(λ) = Θ(log₂² λ / log₂ log₂ λ)`:
+    let m_cut : ℕ := max 64 (Nat.ceil ((64 / c₁) ^ 2 + (1 / c₁) ^ 4 + (c₁ + 1) ^ 2) + 1)
+    let lam_cut : ℕ := 2 ^ m_cut
+    have hbnd : ∀ lam ≥ lam_cut,
+        (c₁ ^ 4 / 4) * ((Real.logb 2 (lam : ℝ)) ^ 2 / Real.logb 2 (Real.logb 2 (lam : ℝ))) ≤
+          prmLambdaReal (aPartB1 c₁ lam)
+            (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).dStar ∧
+        prmLambdaReal (aPartB1 c₁ lam)
+            (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).dStar ≤
+          (48 * (c₁ + 1) ^ 4) *
+            ((Real.logb 2 (lam : ℝ)) ^ 2 / Real.logb 2 (Real.logb 2 (lam : ℝ))) := by
+      intro lam hlam
+      let a := aPartB1 c₁ lam
+      let n₀ := n₀PartB1 c₁ lam
+      let dStar := (binCorCfgFamily a n₀).dStar
+      let ℓ := Real.logb 2 (lam : ℝ)
+      let Lℓ := Real.logb 2 ℓ
+      have hm_ℓ : (m_cut : ℝ) ≤ ℓ := by
+        refine le_logb_two_of_rpow_le ?_
+        rw [Real.rpow_natCast]; exact_mod_cast hlam
+      have hℓ64 : (64 : ℝ) ≤ ℓ := by
+        have : (64 : ℝ) ≤ (m_cut : ℝ) := by exact_mod_cast (le_max_left 64 _)
+        linarith only [this, hm_ℓ]
+      have hLℓ6 : (6 : ℝ) ≤ Lℓ :=
+        le_logb_two_of_rpow_le (le_trans (by norm_num : (2 : ℝ) ^ (6 : ℝ) ≤ 64) hℓ64)
+      have hsq8 : (8 : ℝ) ≤ Real.sqrt ℓ := by
+        have : (8 : ℝ) = Real.sqrt 64 := by
+          rw [show (64 : ℝ) = (8 : ℝ) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+        rw [this]; exact Real.sqrt_le_sqrt hℓ64
+      have hnot4 : ¬ lam < 4 := by
+        have h64_lam : 2 ^ 64 ≤ lam :=
+          (Nat.pow_le_pow_right (by decide) (le_max_left 64 _)).trans hlam
+        have : 4 ≤ 2 ^ 64 := by decide
+        omega
+      have ha_lb : c₁ * Real.sqrt ℓ ≤ (a : ℝ) := by
+        dsimp [a, aPartB1]; rw [if_neg hnot4]
+        exact (Nat.le_ceil _).trans (by exact_mod_cast le_max_right 8 _)
+      have ha_ub : (a : ℝ) ≤ (c₁ + 1) * Real.sqrt ℓ := by
+        dsimp [a, aPartB1]; rw [if_neg hnot4]; push_cast
+        refine max_le (by nlinarith only [hc₁, hsq8]) ?_
+        have hceil := Nat.ceil_lt_add_one (show 0 ≤ c₁ * Real.sqrt ℓ by positivity)
+        linarith only [hceil, hsq8]
+      have hR_ℓ : (64 / c₁) ^ 2 + (1 / c₁) ^ 4 + (c₁ + 1) ^ 2 ≤ ℓ :=
+        ((Nat.le_ceil _).trans
+          (by exact_mod_cast ((Nat.le_succ _).trans (le_max_right 64 _)))).trans hm_ℓ
+      have ha64_r : (64 : ℝ) ≤ (a : ℝ) := by
+        have h1 : (64 / c₁) ^ 2 ≤ ℓ := by
+          have hp1 : 0 ≤ (1 / c₁) ^ 4 := by positivity
+          have hp2 : 0 ≤ (c₁ + 1) ^ 2 := sq_nonneg _
+          linarith only [hR_ℓ, hp1, hp2]
+        have h2 : 64 / c₁ ≤ Real.sqrt ℓ := by
+          rw [← Real.sqrt_sq (by positivity : (0 : ℝ) ≤ 64 / c₁)]
+          exact Real.sqrt_le_sqrt h1
+        calc (64 : ℝ) = c₁ * (64 / c₁) := by field_simp [hc₁.ne']
+          _ ≤ c₁ * Real.sqrt ℓ := mul_le_mul_of_nonneg_left h2 hc₁.le
+          _ ≤ (a : ℝ) := ha_lb
+      have ha64 : 64 ≤ a := by exact_mod_cast ha64_r
+      have ha8 : 8 ≤ a := by omega
+      have ha_le_ℓ : (a : ℝ) ≤ ℓ := by
+        have h1 : (c₁ + 1) ^ 2 ≤ ℓ := by
+          have hp1 : 0 ≤ (64 / c₁) ^ 2 := sq_nonneg _
+          have hp2 : 0 ≤ (1 / c₁) ^ 4 := by positivity
+          linarith only [hR_ℓ, hp1, hp2]
+        have h2 : c₁ + 1 ≤ Real.sqrt ℓ := by
+          rw [← Real.sqrt_sq (by positivity : (0 : ℝ) ≤ c₁ + 1)]
+          exact Real.sqrt_le_sqrt h1
+        calc (a : ℝ) ≤ (c₁ + 1) * Real.sqrt ℓ := ha_ub
+          _ ≤ Real.sqrt ℓ * Real.sqrt ℓ := mul_le_mul_of_nonneg_right h2 (Real.sqrt_nonneg _)
+          _ = ℓ := Real.mul_self_sqrt (by linarith only [hℓ64])
+      have hloga_le : Real.logb 2 (a : ℝ) ≤ Lℓ :=
+        Real.logb_le_logb_of_le (by norm_num) (by positivity) ha_le_ℓ
+      have hloga_ge : Lℓ / 4 ≤ Real.logb 2 (a : ℝ) := by
+        have h1 : (1 / c₁) ^ 4 ≤ ℓ := by
+          have hp1 : 0 ≤ (64 / c₁) ^ 2 := sq_nonneg _
+          have hp2 : 0 ≤ (c₁ + 1) ^ 2 := sq_nonneg _
+          linarith only [hR_ℓ, hp1, hp2]
+        have hc4 : (1 : ℝ) ≤ c₁ ^ 4 * ℓ := by
+          have hmul := mul_le_mul_of_nonneg_left h1 (show (0 : ℝ) ≤ c₁ ^ 4 by positivity)
+          have hid : c₁ ^ 4 * (1 / c₁) ^ 4 = 1 := by field_simp [hc₁.ne']
+          linarith only [hmul, hid]
+        have hsq_eq : Real.sqrt ℓ * Real.sqrt ℓ = ℓ := Real.mul_self_sqrt (by linarith only [hℓ64])
+        have hℓ_le_a4 : ℓ ≤ (a : ℝ) ^ 4 := by
+          calc
+            ℓ = 1 * ℓ := (one_mul ℓ).symm
+            _ ≤ (c₁ ^ 4 * ℓ) * ℓ := mul_le_mul_of_nonneg_right hc4 (by linarith only [hℓ64])
+            _ = (c₁ * Real.sqrt ℓ) ^ 4 := by
+                have : (c₁ * Real.sqrt ℓ) ^ 4 = c₁ ^ 4 * (Real.sqrt ℓ * Real.sqrt ℓ) *
+                    (Real.sqrt ℓ * Real.sqrt ℓ) := by ring
+                rw [this, hsq_eq]
+            _ ≤ (a : ℝ) ^ 4 := pow_le_pow_left₀ (by positivity) ha_lb 4
+        have hlog4 := Real.logb_le_logb_of_le (by norm_num : (1 : ℝ) < 2)
+          (by linarith only [hℓ64]) hℓ_le_a4
+        have hlog_pow : Real.logb 2 ((a : ℝ) ^ 4) = 4 * Real.logb 2 (a : ℝ) := by
+          rw [← Real.rpow_natCast, Real.logb_rpow_eq_mul_logb_of_pos (by positivity)]
+          push_cast; ring
+        rw [hlog_pow] at hlog4
+        linarith only [hlog4]
+      have hloga_pos : 0 < Real.logb 2 (a : ℝ) := by linarith only [hLℓ6, hloga_ge]
+      -- Bounds on `prmHMask a`: `logb 2 a ≤ prmHMask a ≤ 8 * logb 2 a`:
+      have hh_lo : Real.logb 2 (a : ℝ) ≤ (prmHMask a : ℝ) := by
+        have hal : a ≤ prmLSum a := by
+          unfold prmLSum
+          have : 4 * a ≤ a ^ 3 := by
+            calc 4 * a ≤ (8 * 8) * a := by omega
+              _ ≤ (a * a) * a := Nat.mul_le_mul_right a (Nat.mul_le_mul ha8 ha8)
+              _ = a ^ 3 := by ring
+          omega
+        have hcl_le : Nat.clog 2 a ≤ prmHMask a :=
+          (Nat.clog_mono_right 2 hal).trans (Nat.le_add_right _ 3)
+        have hlog_cl : Real.logb 2 (a : ℝ) ≤ (Nat.clog 2 a : ℝ) := by
+          apply logb_two_le_of_le_rpow (by positivity)
+          rw [Real.rpow_natCast]
+          exact_mod_cast Nat.le_pow_clog (by decide : 1 < 2) a
+        exact hlog_cl.trans (by exact_mod_cast hcl_le)
+      have hh_hi : (prmHMask a : ℝ) ≤ 8 * Real.logb 2 (a : ℝ) := by
+        have h4 := prmHMask_le_four_clog ha8
+        have hp := Nat.pow_pred_clog_lt_self (by decide : 1 < 2) (show 1 < a by omega)
+        have hcl1 : ((Nat.clog 2 a - 1 : ℕ) : ℝ) ≤ Real.logb 2 (a : ℝ) := by
+          apply le_logb_two_of_rpow_le
+          rw [Real.rpow_natCast]; exact_mod_cast hp.le
+        have h1_log : (1 : ℝ) ≤ Real.logb 2 (a : ℝ) := by
+          apply le_logb_two_of_rpow_le
+          rw [Real.rpow_one]; exact_mod_cast (show 2 ≤ a by omega)
+        have hcl_sub : (Nat.clog 2 a : ℝ) ≤ ((Nat.clog 2 a - 1 : ℕ) : ℝ) + 1 := by
+          exact_mod_cast (show Nat.clog 2 a ≤ Nat.clog 2 a - 1 + 1 by omega)
+        have h4r : (prmHMask a : ℝ) ≤ 4 * (Nat.clog 2 a : ℝ) := by exact_mod_cast h4
+        linarith only [h4r, hcl_sub, hcl1, h1_log]
+      -- Bounds on `dStar`: `(a : ℝ) / Lℓ ≤ dStar ≤ 48 * (a : ℝ) / Lℓ`:
+      have hd_p := binCorCfgFamily_dStar_props (a := a) (n₀ := n₀) ha8
+      have hhm_eq : (binCorCfgFamily a n₀).h_mask = prmHMask a := by
+        rw [binCorCfgFamily_of_ge_eight ha8]; rfl
+      have h8a_hd : 8 * a ≤ prmHMask a * dStar := by
+        have hd_eq : dStar = dStarCalib 8 a (prmHMask a) := by
+          dsimp [dStar]; rw [binCorCfgFamily_of_ge_eight ha8]; rfl
+        rw [hd_eq]; unfold dStarCalib
+        let q := (8 * a + 1 + (2 * prmHMask a - 1)) / (2 * prmHMask a)
+        have h10 : 10 ≤ prmHMask a := prmHMask_ge_ten ha8
+        have hdiv := Nat.div_add_mod (8 * a + 1 + (2 * prmHMask a - 1)) (2 * prmHMask a)
+        have hmod := Nat.mod_lt (8 * a + 1 + (2 * prmHMask a - 1)) (by omega : 0 < 2 * prmHMask a)
+        change (2 * prmHMask a) * q + _ = _ at hdiv
+        have h1 : 8 * a ≤ prmHMask a * (2 * q) := by
+          have : 8 * a ≤ (2 * prmHMask a) * q := by omega
+          linarith only [this]
+        exact h1.trans (Nat.mul_le_mul_left _ (le_max_right 8 (2 * q)))
+      have h12a_hd : prmHMask a * dStar ≤ 12 * a := by
+        simpa [hhm_eq] using hd_p.2.2.2.1
+      have hd_lo : (a : ℝ) / Lℓ ≤ (dStar : ℝ) := by
+        have h8r : 8 * (a : ℝ) ≤ (prmHMask a : ℝ) * (dStar : ℝ) := by exact_mod_cast h8a_hd
+        have hh_Lℓ : (prmHMask a : ℝ) ≤ 8 * Lℓ := hh_hi.trans (by linarith only [hloga_le])
+        rw [div_le_iff₀ (by linarith only [hLℓ6] : (0 : ℝ) < Lℓ)]
+        have hmul := mul_le_mul_of_nonneg_left hh_Lℓ (Nat.cast_nonneg dStar)
+        linarith only [h8r, hmul]
+      have hd_hi : (dStar : ℝ) ≤ 48 * (a : ℝ) / Lℓ := by
+        have h12r : (prmHMask a : ℝ) * (dStar : ℝ) ≤ 12 * (a : ℝ) := by exact_mod_cast h12a_hd
+        have hLℓ_h : Lℓ / 4 ≤ (prmHMask a : ℝ) := hloga_ge.trans hh_lo
+        rw [le_div_iff₀ (by linarith only [hLℓ6] : (0 : ℝ) < Lℓ)]
+        have hmul := mul_le_mul_of_nonneg_right hLℓ_h (Nat.cast_nonneg dStar)
+        linarith only [h12r, hmul]
+      rw [hLambda_eq_of_ge32 (by omega) hd_p.2.2.1]
+      push_cast
+      obtain ⟨hL_lo, hL_hi⟩ := hLSum_bnds ha8
+      have hsq_eq : (Real.sqrt ℓ) ^ 4 = ℓ ^ 2 := by
+        have h1 : Real.sqrt ℓ * Real.sqrt ℓ = ℓ := Real.mul_self_sqrt (by linarith only [hℓ64])
+        calc (Real.sqrt ℓ) ^ 4 = (Real.sqrt ℓ * Real.sqrt ℓ) * (Real.sqrt ℓ * Real.sqrt ℓ) := by ring
+          _ = ℓ ^ 2 := by rw [h1]; ring
+      refine ⟨?_, ?_⟩
+      · have ha4_lo : c₁ ^ 4 * ℓ ^ 2 ≤ (a : ℝ) ^ 4 := by
+          calc c₁ ^ 4 * ℓ ^ 2 = (c₁ * Real.sqrt ℓ) ^ 4 := by rw [mul_pow, hsq_eq]
+            _ ≤ (a : ℝ) ^ 4 := pow_le_pow_left₀ (by positivity) ha_lb 4
+        calc
+          (c₁ ^ 4 / 4) * (ℓ ^ 2 / Lℓ) = (c₁ ^ 4 * ℓ ^ 2) / (4 * Lℓ) := by ring
+          _ ≤ (a : ℝ) ^ 4 / (4 * Lℓ) :=
+              div_le_div_of_nonneg_right ha4_lo (by linarith only [hLℓ6])
+          _ = ((a : ℝ) ^ 3 / 4) * ((a : ℝ) / Lℓ) := by ring
+          _ ≤ (prmLSum a : ℝ) * (dStar : ℝ) :=
+              mul_le_mul hL_lo hd_lo (by positivity) (Nat.cast_nonneg _)
+      · have ha4_hi : (a : ℝ) ^ 4 ≤ (c₁ + 1) ^ 4 * ℓ ^ 2 := by
+          calc (a : ℝ) ^ 4 ≤ ((c₁ + 1) * Real.sqrt ℓ) ^ 4 :=
+              pow_le_pow_left₀ (Nat.cast_nonneg _) ha_ub 4
+            _ = (c₁ + 1) ^ 4 * ℓ ^ 2 := by rw [mul_pow, hsq_eq]
+        calc
+          (prmLSum a : ℝ) * (dStar : ℝ)
+            ≤ (a : ℝ) ^ 3 * (48 * (a : ℝ) / Lℓ) :=
+              mul_le_mul hL_hi hd_hi (Nat.cast_nonneg _) (by positivity)
+          _ = (48 * (a : ℝ) ^ 4) / Lℓ := by ring
+          _ ≤ (48 * ((c₁ + 1) ^ 4 * ℓ ^ 2)) / Lℓ :=
+              div_le_div_of_nonneg_right
+                (mul_le_mul_of_nonneg_left ha4_hi (by norm_num)) (by linarith only [hLℓ6])
+          _ = (48 * (c₁ + 1) ^ 4) * (ℓ ^ 2 / Lℓ) := by ring
+    refine ⟨Asymptotics.IsBigO.of_bound (48 * (c₁ + 1) ^ 4) ?_,
+            Asymptotics.IsBigO.of_bound (4 / c₁ ^ 4) ?_⟩
+    · filter_upwards [eventually_ge_atTop lam_cut] with lam hlam
+      obtain ⟨hlo, hhi⟩ := hbnd lam hlam
+      have h64 : 2 ^ 64 ≤ lam :=
+        (Nat.pow_le_pow_right (by decide) (le_max_left 64 _)).trans hlam
+      have hℓ64 : (64 : ℝ) ≤ Real.logb 2 (lam : ℝ) := by
+        refine le_logb_two_of_rpow_le ?_
+        have : (((2 ^ 64 : ℕ) : ℝ)) ≤ (lam : ℝ) := by exact_mod_cast h64
+        exact le_trans (by norm_num : (2 : ℝ) ^ (64 : ℝ) ≤ _) this
+      have hLℓ6 : (6 : ℝ) ≤ Real.logb 2 (Real.logb 2 (lam : ℝ)) :=
+        le_logb_two_of_rpow_le (le_trans (by norm_num : (2 : ℝ) ^ (6 : ℝ) ≤ 64) hℓ64)
+      have hrat_nn : 0 ≤ (Real.logb 2 (lam : ℝ)) ^ 2 / Real.logb 2 (Real.logb 2 (lam : ℝ)) :=
+        div_nonneg (sq_nonneg _) (by linarith only [hLℓ6])
+      have hΛ_nn : 0 ≤ prmLambdaReal (aPartB1 c₁ lam)
+          (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).dStar :=
+        (mul_nonneg (by positivity) hrat_nn).trans hlo
+      rw [Real.norm_of_nonneg hΛ_nn, Real.norm_of_nonneg hrat_nn]
+      exact hhi
+    · filter_upwards [eventually_ge_atTop lam_cut] with lam hlam
+      obtain ⟨hlo, _⟩ := hbnd lam hlam
+      have h64 : 2 ^ 64 ≤ lam :=
+        (Nat.pow_le_pow_right (by decide) (le_max_left 64 _)).trans hlam
+      have hℓ64 : (64 : ℝ) ≤ Real.logb 2 (lam : ℝ) := by
+        refine le_logb_two_of_rpow_le ?_
+        have : (((2 ^ 64 : ℕ) : ℝ)) ≤ (lam : ℝ) := by exact_mod_cast h64
+        exact le_trans (by norm_num : (2 : ℝ) ^ (64 : ℝ) ≤ _) this
+      have hLℓ6 : (6 : ℝ) ≤ Real.logb 2 (Real.logb 2 (lam : ℝ)) :=
+        le_logb_two_of_rpow_le (le_trans (by norm_num : (2 : ℝ) ^ (6 : ℝ) ≤ 64) hℓ64)
+      have hrat_nn : 0 ≤ (Real.logb 2 (lam : ℝ)) ^ 2 / Real.logb 2 (Real.logb 2 (lam : ℝ)) :=
+        div_nonneg (sq_nonneg _) (by linarith only [hLℓ6])
+      have hΛ_nn : 0 ≤ prmLambdaReal (aPartB1 c₁ lam)
+          (binCorCfgFamily (aPartB1 c₁ lam) (n₀PartB1 c₁ lam)).dStar :=
+        (mul_nonneg (by positivity) hrat_nn).trans hlo
+      rw [Real.norm_of_nonneg hrat_nn, Real.norm_of_nonneg hΛ_nn]
+      have hmul := mul_le_mul_of_nonneg_left hlo (show (0 : ℝ) ≤ 4 / c₁ ^ 4 by positivity)
+      have hid : (4 / c₁ ^ 4) * (c₁ ^ 4 / 4) = 1 := by field_simp [hc₁.ne']
+      rwa [← mul_assoc, hid, one_mul] at hmul
+  · -- Part 2: `Λ_2blk(λ) = Θ(log₂³ λ / (log₂ log₂ λ)³)`:
+    let m_cut2 : ℕ := max 64 (Nat.ceil ((32 / c₂) ^ 2) + 1)
+    let lam_cut2 : ℕ := 2 ^ m_cut2
+    have hbnd2 : ∀ lam ≥ lam_cut2,
+        (2 * c₂ ^ 3) * ((Real.logb 2 (lam : ℝ)) ^ 3 / (Real.logb 2 (Real.logb 2 (lam : ℝ))) ^ 3) ≤
+          prmLambdaReal (aPartB2 c₂ lam)
+            (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).dStar ∧
+        prmLambdaReal (aPartB2 c₂ lam)
+            (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).dStar ≤
+          (8 * (c₂ + 10) ^ 3) *
+            ((Real.logb 2 (lam : ℝ)) ^ 3 / (Real.logb 2 (Real.logb 2 (lam : ℝ))) ^ 3) := by
+      intro lam hlam
+      let a := aPartB2 c₂ lam
+      let n₀ := n₀PartB2 c₂ lam
+      let ℓ := Real.logb 2 (lam : ℝ)
+      let Lℓ := Real.logb 2 ℓ
+      have hm_ℓ : (m_cut2 : ℝ) ≤ ℓ := by
+        refine le_logb_two_of_rpow_le ?_
+        rw [Real.rpow_natCast]; exact_mod_cast hlam
+      have hℓ64 : (64 : ℝ) ≤ ℓ := by
+        have : (64 : ℝ) ≤ (m_cut2 : ℝ) := by exact_mod_cast (le_max_left 64 _)
+        linarith only [this, hm_ℓ]
+      have hLℓ6 : (6 : ℝ) ≤ Lℓ :=
+        le_logb_two_of_rpow_le (le_trans (by norm_num : (2 : ℝ) ^ (6 : ℝ) ≤ 64) hℓ64)
+      have hLℓ_sq : Lℓ ≤ Real.sqrt ℓ := logb_two_le_sqrt hℓ64
+      have hsq_rat : Real.sqrt ℓ ≤ ℓ / Lℓ := by
+        rw [le_div_iff₀ (by linarith only [hLℓ6])]
+        calc Real.sqrt ℓ * Lℓ ≤ Real.sqrt ℓ * Real.sqrt ℓ :=
+            mul_le_mul_of_nonneg_left hLℓ_sq (Real.sqrt_nonneg _)
+          _ = ℓ := Real.mul_self_sqrt (by linarith only [hℓ64])
+      have hsq8 : (8 : ℝ) ≤ Real.sqrt ℓ := by
+        have : (8 : ℝ) = Real.sqrt 64 := by
+          rw [show (64 : ℝ) = (8 : ℝ) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+        rw [this]; exact Real.sqrt_le_sqrt hℓ64
+      have h1_rat : (8 : ℝ) ≤ ℓ / Lℓ := hsq8.trans hsq_rat
+      have hnot16 : ¬ lam < 16 := by
+        have h64_lam : 2 ^ 64 ≤ lam :=
+          (Nat.pow_le_pow_right (by decide) (le_max_left 64 _)).trans hlam
+        have : 16 ≤ 2 ^ 64 := by decide
+        omega
+      have ha_lb : c₂ * (ℓ / Lℓ) ≤ (a : ℝ) := by
+        dsimp [a, aPartB2]; rw [if_neg hnot16]
+        rw [mul_div_assoc]
+        exact (Nat.le_ceil _).trans (by exact_mod_cast le_max_right 9 _)
+      have ha_ub : (a : ℝ) ≤ (c₂ + 10) * (ℓ / Lℓ) := by
+        dsimp [a, aPartB2]; rw [if_neg hnot16]; push_cast
+        refine max_le (by nlinarith only [hc₂, h1_rat]) ?_
+        have hceil := Nat.ceil_lt_add_one
+          (show 0 ≤ c₂ * ℓ / Lℓ by exact div_nonneg (mul_nonneg hc₂.le (by linarith only [hℓ64])) (by linarith only [hLℓ6]))
+        rw [add_mul, ← mul_div_assoc]
+        dsimp only [ℓ, Lℓ] at hceil h1_rat ⊢
+        linarith only [hceil, h1_rat]
+      have ha32_r : (32 : ℝ) ≤ (a : ℝ) := by
+        have h1 : (32 / c₂) ^ 2 ≤ ℓ :=
+          ((Nat.le_ceil _).trans
+            (by exact_mod_cast ((Nat.le_succ _).trans (le_max_right 64 _)))).trans hm_ℓ
+        have h2 : 32 / c₂ ≤ Real.sqrt ℓ := by
+          rw [← Real.sqrt_sq (by positivity : (0 : ℝ) ≤ 32 / c₂)]
+          exact Real.sqrt_le_sqrt h1
+        calc (32 : ℝ) = c₂ * (32 / c₂) := by field_simp [hc₂.ne']
+          _ ≤ c₂ * Real.sqrt ℓ := mul_le_mul_of_nonneg_left h2 hc₂.le
+          _ ≤ c₂ * (ℓ / Lℓ) := mul_le_mul_of_nonneg_left hsq_rat hc₂.le
+          _ ≤ (a : ℝ) := ha_lb
+      have ha32 : 32 ≤ a := by exact_mod_cast ha32_r
+      have hd8 : (twoBCorCfgFamily a n₀).dStar = 8 := twoBCorCfgFamily_dStar (by omega)
+      rw [hd8, hLambda_eq_of_ge32 ha32 (by omega)]
+      push_cast
+      obtain ⟨hL_lo, hL_hi⟩ := hLSum_bnds (show 8 ≤ a by omega)
+      refine ⟨?_, ?_⟩
+      · have hc_lo : c₂ ^ 3 * (ℓ ^ 3 / Lℓ ^ 3) ≤ (a : ℝ) ^ 3 := by
+          calc c₂ ^ 3 * (ℓ ^ 3 / Lℓ ^ 3) = (c₂ * (ℓ / Lℓ)) ^ 3 := by rw [mul_pow, div_pow]
+            _ ≤ (a : ℝ) ^ 3 := pow_le_pow_left₀ (by positivity) ha_lb 3
+        linarith only [hL_lo, hc_lo]
+      · have hc_hi : (a : ℝ) ^ 3 ≤ (c₂ + 10) ^ 3 * (ℓ ^ 3 / Lℓ ^ 3) := by
+          calc (a : ℝ) ^ 3 ≤ ((c₂ + 10) * (ℓ / Lℓ)) ^ 3 :=
+              pow_le_pow_left₀ (Nat.cast_nonneg _) ha_ub 3
+            _ = (c₂ + 10) ^ 3 * (ℓ ^ 3 / Lℓ ^ 3) := by rw [mul_pow, div_pow]
+        linarith only [hL_hi, hc_hi]
+    refine ⟨Asymptotics.IsBigO.of_bound (8 * (c₂ + 10) ^ 3) ?_,
+            Asymptotics.IsBigO.of_bound (1 / (2 * c₂ ^ 3)) ?_⟩
+    · filter_upwards [eventually_ge_atTop lam_cut2] with lam hlam
+      obtain ⟨hlo, hhi⟩ := hbnd2 lam hlam
+      have h64 : 2 ^ 64 ≤ lam :=
+        (Nat.pow_le_pow_right (by decide) (le_max_left 64 _)).trans hlam
+      have hℓ64 : (64 : ℝ) ≤ Real.logb 2 (lam : ℝ) := by
+        refine le_logb_two_of_rpow_le ?_
+        have : (((2 ^ 64 : ℕ) : ℝ)) ≤ (lam : ℝ) := by exact_mod_cast h64
+        exact le_trans (by norm_num : (2 : ℝ) ^ (64 : ℝ) ≤ _) this
+      have hLℓ6 : (6 : ℝ) ≤ Real.logb 2 (Real.logb 2 (lam : ℝ)) :=
+        le_logb_two_of_rpow_le (le_trans (by norm_num : (2 : ℝ) ^ (6 : ℝ) ≤ 64) hℓ64)
+      have hrat_nn : 0 ≤ (Real.logb 2 (lam : ℝ)) ^ 3 / (Real.logb 2 (Real.logb 2 (lam : ℝ))) ^ 3 :=
+        div_nonneg (by positivity) (by positivity)
+      have hΛ_nn : 0 ≤ prmLambdaReal (aPartB2 c₂ lam)
+          (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).dStar :=
+        (mul_nonneg (by positivity) hrat_nn).trans hlo
+      rw [Real.norm_of_nonneg hΛ_nn, Real.norm_of_nonneg hrat_nn]
+      exact hhi
+    · filter_upwards [eventually_ge_atTop lam_cut2] with lam hlam
+      obtain ⟨hlo, _⟩ := hbnd2 lam hlam
+      have h64 : 2 ^ 64 ≤ lam :=
+        (Nat.pow_le_pow_right (by decide) (le_max_left 64 _)).trans hlam
+      have hℓ64 : (64 : ℝ) ≤ Real.logb 2 (lam : ℝ) := by
+        refine le_logb_two_of_rpow_le ?_
+        have : (((2 ^ 64 : ℕ) : ℝ)) ≤ (lam : ℝ) := by exact_mod_cast h64
+        exact le_trans (by norm_num : (2 : ℝ) ^ (64 : ℝ) ≤ _) this
+      have hLℓ6 : (6 : ℝ) ≤ Real.logb 2 (Real.logb 2 (lam : ℝ)) :=
+        le_logb_two_of_rpow_le (le_trans (by norm_num : (2 : ℝ) ^ (6 : ℝ) ≤ 64) hℓ64)
+      have hrat_nn : 0 ≤ (Real.logb 2 (lam : ℝ)) ^ 3 / (Real.logb 2 (Real.logb 2 (lam : ℝ))) ^ 3 :=
+        div_nonneg (by positivity) (by positivity)
+      have hΛ_nn : 0 ≤ prmLambdaReal (aPartB2 c₂ lam)
+          (twoBCorCfgFamily (aPartB2 c₂ lam) (n₀PartB2 c₂ lam)).dStar :=
+        (mul_nonneg (by positivity) hrat_nn).trans hlo
+      rw [Real.norm_of_nonneg hrat_nn, Real.norm_of_nonneg hΛ_nn]
+      have hmul := mul_le_mul_of_nonneg_left hlo (show (0 : ℝ) ≤ 1 / (2 * c₂ ^ 3) by positivity)
+      have hid : (1 / (2 * c₂ ^ 3)) * (2 * c₂ ^ 3) = 1 := by field_simp [hc₂.ne']
+      rwa [← mul_assoc, hid, one_mul] at hmul
+
+
+lemma finDist_map_bind_b5 {α β γ : Type*} (d : FinDist α) (f : α → β)
+    (g : β → FinDist γ) :
+    (d.map f).bind g = d.bind (fun a => g (f a)) := by
+  ext c; simp only [FinDist.pmf_bind, FinDist.expect_map]
+
+lemma neg_master_b5 {aFn : ℕ → ℕ} {c₀ : ℝ} {lam_a : ℕ} (hc₀ : 0 < c₀)
+    (ha_lb : ∀ lam ≥ lam_a, c₀ * Real.sqrt (Real.logb 2 (lam : ℝ)) ≤ (aFn lam : ℝ))
+    (C_p B lam₁ : ℕ) (η_c : ℝ) (hη_c : 0 < η_c) :
+    IsNegligible (fun lam =>
+      if lam < max 2 lam₁ then (1 : ℝ)
+      else ((C_p * lam ^ B : ℕ) : ℝ) * (2 : ℝ) ^ (-η_c * ((aFn lam : ℝ) ^ 3))) := by
+  refine isNegligible_ite_one (max 2 lam₁) (fun _ _ => by positivity) ?_
+  refine isNegligible_of_superlog_exp (B + C_p) (max 2 lam₁)
+    (fun lam => η_c * ((aFn lam : ℝ) ^ 3)) ?_
+    (superlog_of_sqrt_log_lb hc₀ ha_lb hη_c)
+  intro lam hlam
+  have h2 : 2 ≤ lam := (le_max_left _ _).trans hlam
+  refine ⟨by positivity, ?_⟩
+  rw [neg_mul]
+  refine mul_le_mul_of_nonneg_right ?_ (Real.rpow_nonneg (by norm_num) _)
+  have hpow : C_p ≤ lam ^ C_p :=
+    Nat.lt_two_pow_self.le.trans (Nat.pow_le_pow_left h2 C_p)
+  have hnat : C_p * lam ^ B ≤ lam ^ (B + C_p) := by
+    calc C_p * lam ^ B ≤ lam ^ C_p * lam ^ B := Nat.mul_le_mul_right _ hpow
+      _ = lam ^ (B + C_p) := by rw [← pow_add, add_comm]
+  exact_mod_cast hnat
+
+lemma baseUnit_poly_b5
+    (aFn : ℕ → ℕ) (ha8 : ∀ lam, 8 ≤ aFn lam)
+    (cfgFamily : ∀ a n₀ : ℕ, EncodingConfig a n₀)
+    (hLs_eq_fn : ∀ lam, (cfgFamily (aFn lam) ((2 ^ (aFn lam)) ^ 2)).L_sum = prmLSum (aFn lam))
+    {C_M d_M lam_M : ℕ} (hCM1 : 1 ≤ C_M)
+    (hM_bnds : ∀ lam ≥ lam_M,
+      2 ^ (aFn lam) ≤ C_M * lam ^ d_M ∧
+      rmDim ((cfgFamily (aFn lam) ((2 ^ (aFn lam)) ^ 2)).h_mask *
+             (cfgFamily (aFn lam) ((2 ^ (aFn lam)) ^ 2)).dStar)
+        (cfgMaxVars (cfgFamily (aFn lam) ((2 ^ (aFn lam)) ^ 2))) ≤ C_M * lam ^ d_M) :
+    ∃ (C_base : ℕ), 1 ≤ C_base ∧ ∀ lam : ℕ, 1 ≤ lam →
+      let n := 2 ^ (aFn lam)
+      let n₀ := n ^ 2
+      let cfg := cfgFamily (aFn lam) n₀
+      let M := rmDim (cfg.h_mask * cfg.dStar) (cfgMaxVars cfg)
+      n₀ * (n₀ + n) + n₀ * n + n ^ 2 + 2 * n +
+        n * (cfg.L_sum + 1) * M ^ 2 +
+        (3 * (bootDepth (aFn lam) + 1) + 7) * n * (cfg.L_sum + 1) * M ^ 2 +
+        n ^ 4 + (90 * n ^ 2 + 1) * 8 * n * M + 4 * (n₀ + n + 1) ^ 3 ≤
+      C_base * lam ^ (8 * d_M) := by
+  have hasymp : ∀ lam ≥ max 1 lam_M,
+      (let n := 2 ^ (aFn lam)
+       let n₀ := n ^ 2
+       let cfg := cfgFamily (aFn lam) n₀
+       let M := rmDim (cfg.h_mask * cfg.dStar) (cfgMaxVars cfg)
+       n₀ * (n₀ + n) + n₀ * n + n ^ 2 + 2 * n +
+         n * (cfg.L_sum + 1) * M ^ 2 +
+         (3 * (bootDepth (aFn lam) + 1) + 7) * n * (cfg.L_sum + 1) * M ^ 2 +
+         n ^ 4 + (90 * n ^ 2 + 1) * 8 * n * M + 4 * (n₀ + n + 1) ^ 3) ≤
+      (900 * C_M ^ 8) * lam ^ (8 * d_M) := by
+    intro lam hlam
+    have h1 : 1 ≤ lam := (le_max_left _ _).trans hlam
+    obtain ⟨hn_le, hM_le⟩ := hM_bnds lam ((le_max_right _ _).trans hlam)
+    let K := C_M * lam ^ d_M
+    have hK1 : 1 ≤ K := Nat.mul_pos hCM1 (Nat.one_le_pow d_M lam h1)
+    let a := aFn lam
+    let n := 2 ^ a
+    let n₀ := n ^ 2
+    let cfg := cfgFamily a n₀
+    let M := rmDim (cfg.h_mask * cfg.dStar) (cfgMaxVars cfg)
+    have hK_le : ∀ r ≤ 8, K ^ r ≤ K ^ 8 := fun r hr => Nat.pow_le_pow_right hK1 hr
+    have hn0_le : n₀ ≤ K ^ 2 := Nat.pow_le_pow_left hn_le 2
+    have hbd_le : bootDepth a ≤ K := (bootDepth_le_pow (ha8 lam)).trans hn_le
+    have hLs_le : cfg.L_sum + 1 ≤ 2 * K ^ 3 := by
+      dsimp [cfg, a, n₀, n]; rw [hLs_eq_fn lam]
+      have ha3 : prmLSum (aFn lam) ≤ K ^ 3 :=
+        (prmLSum_le_cube (by have := ha8 lam; omega)).trans
+          (Nat.pow_le_pow_left (Nat.lt_two_pow_self.le.trans hn_le) 3)
+      have h1K3 : 1 ≤ K ^ 3 := Nat.one_le_pow 3 K hK1
+      omega
+    have ht_enc : n₀ * (n₀ + n) ≤ 2 * K ^ 8 := by
+      have hK2 : K ≤ K ^ 2 := Nat.le_self_pow (by decide) K
+      have : n₀ * (n₀ + n) ≤ K ^ 2 * (K ^ 2 + K ^ 2) :=
+        Nat.mul_le_mul hn0_le (Nat.add_le_add hn0_le (hn_le.trans hK2))
+      exact (this.trans_eq (by ring)).trans (Nat.mul_le_mul_left 2 (hK_le 4 (by decide)))
+    have ht_sk : n₀ * n + n ^ 2 ≤ 2 * K ^ 8 := by
+      have h1' : n₀ * n ≤ K ^ 3 := (Nat.mul_le_mul hn0_le hn_le).trans_eq (by ring)
+      have h38 := hK_le 3 (by decide)
+      have h28 := hK_le 2 (by decide)
+      omega
+    have ht_ct : 2 * n ≤ 2 * K ^ 8 :=
+      Nat.mul_le_mul_left 2 (hn_le.trans (by simpa using hK_le 1 (by decide)))
+    have ht_kg1 : n * (cfg.L_sum + 1) * M ^ 2 ≤ 2 * K ^ 8 := by
+      calc n * (cfg.L_sum + 1) * M ^ 2 ≤ K * (2 * K ^ 3) * K ^ 2 :=
+          Nat.mul_le_mul (Nat.mul_le_mul hn_le hLs_le) (Nat.pow_le_pow_left hM_le 2)
+        _ = 2 * K ^ 6 := by ring
+        _ ≤ 2 * K ^ 8 := Nat.mul_le_mul_left 2 (hK_le 6 (by decide))
+    have ht_bootkg : (3 * (bootDepth a + 1) + 7) * n * (cfg.L_sum + 1) * M ^ 2 ≤ 26 * K ^ 8 := by
+      have h1' : 3 * (bootDepth a + 1) + 7 ≤ 13 * K := by omega
+      calc
+        (3 * (bootDepth a + 1) + 7) * n * (cfg.L_sum + 1) * M ^ 2
+          = (3 * (bootDepth a + 1) + 7) * ((n * (cfg.L_sum + 1)) * M ^ 2) := by ring
+        _ ≤ (13 * K) * ((K * (2 * K ^ 3)) * K ^ 2) :=
+            Nat.mul_le_mul h1' (Nat.mul_le_mul (Nat.mul_le_mul hn_le hLs_le) (Nat.pow_le_pow_left hM_le 2))
+        _ = 26 * K ^ 7 := by ring
+        _ ≤ 26 * K ^ 8 := Nat.mul_le_mul_left 26 (hK_le 7 (by decide))
+    have ht_n4 : n ^ 4 ≤ K ^ 8 := (Nat.pow_le_pow_left hn_le 4).trans (hK_le 4 (by decide))
+    have ht_bootg8 : (90 * n ^ 2 + 1) * 8 * n * M ≤ 728 * K ^ 8 := by
+      have h1' : 90 * n ^ 2 + 1 ≤ 91 * K ^ 2 := by
+        have h1K : 1 ≤ K ^ 2 := Nat.one_le_pow 2 K hK1
+        have hn2 : n ^ 2 ≤ K ^ 2 := hn0_le
+        omega
+      calc (90 * n ^ 2 + 1) * 8 * n * M ≤ (91 * K ^ 2) * 8 * K * K :=
+          Nat.mul_le_mul (Nat.mul_le_mul (Nat.mul_le_mul h1' le_rfl) hn_le) hM_le
+        _ = 728 * K ^ 4 := by ring
+        _ ≤ 728 * K ^ 8 := Nat.mul_le_mul_left 728 (hK_le 4 (by decide))
+    have ht_ov : 4 * (n₀ + n + 1) ^ 3 ≤ 108 * K ^ 8 := by
+      have h1' : n₀ + n + 1 ≤ 3 * K ^ 2 := by
+        have h1K : 1 ≤ K ^ 2 := Nat.one_le_pow 2 K hK1
+        have hKK : K ≤ K ^ 2 := Nat.le_self_pow (by decide) K
+        have hnK2 : n ≤ K ^ 2 := hn_le.trans hKK
+        omega
+      calc 4 * (n₀ + n + 1) ^ 3 ≤ 4 * (3 * K ^ 2) ^ 3 :=
+          Nat.mul_le_mul_left 4 (Nat.pow_le_pow_left h1' 3)
+        _ = 108 * K ^ 6 := by ring
+        _ ≤ 108 * K ^ 8 := Nat.mul_le_mul_left 108 (hK_le 6 (by decide))
+    have hK8_eq : K ^ 8 = C_M ^ 8 * lam ^ (8 * d_M) := by
+      dsimp [K]; rw [Nat.mul_pow, ← pow_mul, mul_comm d_M 8]
+    dsimp only
+    calc
+      n₀ * (n₀ + n) + n₀ * n + n ^ 2 + 2 * n +
+          n * (cfg.L_sum + 1) * M ^ 2 +
+          (3 * (bootDepth a + 1) + 7) * n * (cfg.L_sum + 1) * M ^ 2 +
+          n ^ 4 + (90 * n ^ 2 + 1) * 8 * n * M + 4 * (n₀ + n + 1) ^ 3
+        ≤ 900 * K ^ 8 := by
+          linarith only [ht_enc, ht_sk, ht_ct, ht_kg1, ht_bootkg, ht_n4, ht_bootg8, ht_ov]
+      _ = (900 * C_M ^ 8) * lam ^ (8 * d_M) := by rw [hK8_eq]; ring
+  exact eventually_poly_to_all hasymp
+
+
+lemma partB1_M_poly {c₁ : ℝ} (hc₁ : 0 < c₁) :
+    let aFn := aPartB1 c₁
+    let n₀Fn := n₀PartB1 c₁
+    ∃ (C_M d_M lam_M : ℕ), 1 ≤ C_M ∧
+      ∀ lam ≥ lam_M,
+        2 ^ (aFn lam) ≤ C_M * lam ^ d_M ∧
+        rmDim ((binCorCfgFamily (aFn lam) (n₀Fn lam)).h_mask *
+               (binCorCfgFamily (aFn lam) (n₀Fn lam)).dStar)
+          (cfgMaxVars (binCorCfgFamily (aFn lam) (n₀Fn lam))) ≤ C_M * lam ^ d_M := by
+  dsimp only
+  let d_M : ℕ := Nat.ceil (48 * (c₁ + 1) ^ 2) + 1
+  refine ⟨1, d_M, 2 ^ 64, le_rfl, fun lam h64 => ?_⟩
+  have hlam_pos : (0 : ℝ) < (lam : ℝ) :=
+    Nat.cast_pos.mpr (lt_of_lt_of_le (by decide : 0 < 2 ^ 64) h64)
+  let a := aPartB1 c₁ lam
+  let n₀ := n₀PartB1 c₁ lam
+  let cfg := binCorCfgFamily a n₀
+  let ℓ := Real.logb 2 (lam : ℝ)
+  have hℓ64 : (64 : ℝ) ≤ ℓ := by
+    refine le_logb_two_of_rpow_le ?_
+    have : (((2 ^ 64 : ℕ) : ℝ)) ≤ (lam : ℝ) := by exact_mod_cast h64
+    exact le_trans (by norm_num : (2 : ℝ) ^ (64 : ℝ) ≤ _) this
+  have hsq8 : (8 : ℝ) ≤ Real.sqrt ℓ := by
+    have : (8 : ℝ) = Real.sqrt 64 := by
+      rw [show (64 : ℝ) = (8 : ℝ) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+    rw [this]; exact Real.sqrt_le_sqrt hℓ64
+  have hub : (a : ℝ) ≤ (c₁ + 1) * Real.sqrt ℓ := by
+    dsimp [a, aPartB1]
+    have hnot4 : ¬ lam < 4 := by
+      have : 4 ≤ 2 ^ 64 := by decide
+      omega
+    rw [if_neg hnot4]; push_cast
+    refine max_le (by nlinarith only [hc₁, hsq8]) ?_
+    have hceil := Nat.ceil_lt_add_one (show 0 ≤ c₁ * Real.sqrt ℓ by positivity)
+    linarith only [hceil, hsq8]
+  have ha8 : 8 ≤ a := haPartB1_ge8 c₁ lam
+  have hd_p := binCorCfgFamily_dStar_props (a := a) (n₀ := n₀) ha8
+  have hvb := cfgTableVars_bounds_bin (a := a) (n₀ := n₀) ha8 le_rfl
+  have hmMax_ge1 : 1 ≤ cfgMaxVars cfg :=
+    Nat.le_trans (Nat.one_le_pow _ 2 (by decide))
+      ((show 2 ^ a ≤ n₀ + 2 ^ a + cfg.r_maj by omega).trans (le_max_left _ _))
+  have hmMax_le : cfgMaxVars cfg ≤ (2 ^ a) ^ 3 :=
+    max_le hvb.2.1.1 (max_le hvb.2.1.2.1 hvb.2.1.2.2)
+  have hM_48 : rmDim (cfg.h_mask * cfg.dStar) (cfgMaxVars cfg) ≤ 2 ^ (48 * a ^ 2) := by
+    have h2m : 2 * cfgMaxVars cfg ≤ 2 ^ (4 * a) := by
+      calc 2 * cfgMaxVars cfg ≤ 2 * (2 ^ a) ^ 3 := Nat.mul_le_mul_left 2 hmMax_le
+        _ = 2 ^ (3 * a + 1) := by rw [← pow_mul, mul_comm a 3, ← pow_succ']
+        _ ≤ 2 ^ (4 * a) := Nat.pow_le_pow_right (by decide) (by omega)
+    calc
+      rmDim (cfg.h_mask * cfg.dStar) (cfgMaxVars cfg)
+        ≤ (2 * cfgMaxVars cfg) ^ (cfg.h_mask * cfg.dStar) := rmDim_le_two_mul_pow _ hmMax_ge1
+      _ ≤ (2 ^ (4 * a)) ^ (12 * a) :=
+        (Nat.pow_le_pow_left h2m _).trans (Nat.pow_le_pow_right (Nat.pow_pos (by decide)) hd_p.2.2.2.1)
+      _ = 2 ^ (48 * a ^ 2) := by rw [← pow_mul]; congr 1; ring
+  have h48_pow : 2 ^ (48 * a ^ 2) ≤ 1 * lam ^ d_M := by
+    rw [one_mul]
+    have hexp : ((48 * a ^ 2 : ℕ) : ℝ) ≤ ℓ * (d_M : ℝ) := by
+      have hsq : Real.sqrt ℓ ^ 2 = ℓ := Real.sq_sqrt (by linarith only [hℓ64])
+      have ha2 : (a : ℝ) ^ 2 ≤ (c₁ + 1) ^ 2 * ℓ := by
+        calc (a : ℝ) ^ 2 ≤ ((c₁ + 1) * Real.sqrt ℓ) ^ 2 := pow_le_pow_left₀ (Nat.cast_nonneg _) hub 2
+          _ = (c₁ + 1) ^ 2 * (Real.sqrt ℓ ^ 2) := by ring
+          _ = (c₁ + 1) ^ 2 * ℓ := by rw [hsq]
+      have hd : 48 * (c₁ + 1) ^ 2 ≤ (d_M : ℝ) := by
+        dsimp [d_M]; push_cast; linarith [Nat.le_ceil (48 * (c₁ + 1) ^ 2)]
+      push_cast; nlinarith only [ha2, hd, hℓ64]
+    have hr : ((2 ^ (48 * a ^ 2) : ℕ) : ℝ) ≤ ((lam ^ d_M : ℕ) : ℝ) := by
+      calc ((2 ^ (48 * a ^ 2) : ℕ) : ℝ) = (2 : ℝ) ^ ((48 * a ^ 2 : ℕ) : ℝ) := by
+            rw [Real.rpow_natCast]; push_cast; rfl
+        _ ≤ (2 : ℝ) ^ (ℓ * (d_M : ℝ)) := Real.rpow_le_rpow_of_exponent_le (by norm_num) hexp
+        _ = ((lam ^ d_M : ℕ) : ℝ) := by
+            rw [Real.rpow_mul (by norm_num), Real.rpow_logb (by norm_num) (by norm_num) hlam_pos,
+                Real.rpow_natCast]
+            push_cast; rfl
+    exact_mod_cast hr
+  have hn_48 : 2 ^ a ≤ 2 ^ (48 * a ^ 2) := Nat.pow_le_pow_right (by decide) (by nlinarith only [ha8])
+  exact ⟨hn_48.trans h48_pow, hM_48.trans h48_pow⟩
+
+lemma partB2_M_poly {c₂ : ℝ} (hc₂ : 0 < c₂) :
+    let aFn := aPartB2 c₂
+    let n₀Fn := n₀PartB2 c₂
+    ∃ (C_M d_M lam_M : ℕ), 1 ≤ C_M ∧
+      ∀ lam ≥ lam_M,
+        2 ^ (aFn lam) ≤ C_M * lam ^ d_M ∧
+        rmDim ((twoBCorCfgFamily (aFn lam) (n₀Fn lam)).h_mask *
+               (twoBCorCfgFamily (aFn lam) (n₀Fn lam)).dStar)
+          (cfgMaxVars (twoBCorCfgFamily (aFn lam) (n₀Fn lam))) ≤ C_M * lam ^ d_M := by
+  dsimp only
+  let m_M : ℕ := max 64 (Nat.ceil ((c₂ + 10) ^ 2) + 1)
+  let d_M : ℕ := Nat.ceil (512 * (c₂ + 10)) + 1
+  refine ⟨1, d_M, 2 ^ m_M, le_rfl, fun lam hlam => ?_⟩
+  have h64 : 2 ^ 64 ≤ lam := (Nat.pow_le_pow_right (by decide) (le_max_left 64 _)).trans hlam
+  have hlam_pos : (0 : ℝ) < (lam : ℝ) :=
+    Nat.cast_pos.mpr (lt_of_lt_of_le (by decide : 0 < 2 ^ 64) h64)
+  let a := aPartB2 c₂ lam
+  let n₀ := n₀PartB2 c₂ lam
+  let cfg := twoBCorCfgFamily a n₀
+  let D := cfg.h_mask * cfg.dStar
+  let ℓ := Real.logb 2 (lam : ℝ)
+  let Lℓ := Real.logb 2 ℓ
+  have hm_ℓ : (m_M : ℝ) ≤ ℓ := by
+    refine le_logb_two_of_rpow_le ?_
+    rw [Real.rpow_natCast]; exact_mod_cast hlam
+  have hℓ64 : (64 : ℝ) ≤ ℓ := by
+    have : (64 : ℝ) ≤ (m_M : ℝ) := by exact_mod_cast (le_max_left 64 _)
+    linarith only [this, hm_ℓ]
+  have hLℓ6 : (6 : ℝ) ≤ Lℓ :=
+    le_logb_two_of_rpow_le (le_trans (by norm_num : (2 : ℝ) ^ (6 : ℝ) ≤ 64) hℓ64)
+  have hsq_rat : Real.sqrt ℓ ≤ ℓ / Lℓ := by
+    rw [le_div_iff₀ (by linarith only [hLℓ6])]
+    calc Real.sqrt ℓ * Lℓ ≤ Real.sqrt ℓ * Real.sqrt ℓ :=
+        mul_le_mul_of_nonneg_left (logb_two_le_sqrt hℓ64) (Real.sqrt_nonneg _)
+      _ = ℓ := Real.mul_self_sqrt (by linarith only [hℓ64])
+  have h1_rat : (8 : ℝ) ≤ ℓ / Lℓ := by
+    have h8 : (8 : ℝ) ≤ Real.sqrt ℓ := by
+      have : (8 : ℝ) = Real.sqrt 64 := by
+        rw [show (64 : ℝ) = (8 : ℝ) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+      rw [this]; exact Real.sqrt_le_sqrt hℓ64
+    exact h8.trans hsq_rat
+  have hub : (a : ℝ) ≤ (c₂ + 10) * (ℓ / Lℓ) := by
+    dsimp [a, aPartB2]
+    have hnot16 : ¬ lam < 16 := by
+      have : 16 ≤ 2 ^ 64 := by decide
+      omega
+    rw [if_neg hnot16]; push_cast
+    refine max_le (by nlinarith only [hc₂, h1_rat]) ?_
+    have hceil := Nat.ceil_lt_add_one
+      (show 0 ≤ c₂ * ℓ / Lℓ by exact div_nonneg (mul_nonneg hc₂.le (by linarith only [hℓ64])) (by linarith only [hLℓ6]))
+    rw [add_mul, ← mul_div_assoc]
+    dsimp only [ℓ, Lℓ] at hceil h1_rat ⊢
+    linarith only [hceil, h1_rat]
+  have hc2_sq : (c₂ + 10) ^ 2 ≤ ℓ :=
+    ((Nat.le_ceil _).trans (by exact_mod_cast ((Nat.le_succ _).trans (le_max_right 64 _)))).trans hm_ℓ
+  have hc2_sqrt : c₂ + 10 ≤ Real.sqrt ℓ := by
+    rw [← Real.sqrt_sq (by positivity : (0 : ℝ) ≤ c₂ + 10)]
+    exact Real.sqrt_le_sqrt hc2_sq
+  have ha_ℓ2 : (a : ℝ) ≤ ℓ ^ 2 := by
+    have h1 : ℓ / Lℓ ≤ ℓ := div_le_self (by linarith only [hℓ64]) (by linarith only [hLℓ6])
+    have hsq_le_ℓ : Real.sqrt ℓ ≤ ℓ := (by linarith only [hLℓ6] : (1 : ℝ) ≤ Lℓ) |> fun h =>
+      hsq_rat.trans (div_le_self (by linarith only [hℓ64]) h)
+    calc (a : ℝ) ≤ (c₂ + 10) * (ℓ / Lℓ) := hub
+      _ ≤ Real.sqrt ℓ * ℓ := mul_le_mul hc2_sqrt h1 (by positivity) (Real.sqrt_nonneg _)
+      _ ≤ ℓ * ℓ := mul_le_mul_of_nonneg_right hsq_le_ℓ (by linarith only [hℓ64])
+      _ = ℓ ^ 2 := (sq ℓ).symm
+  have ha8 : 8 ≤ a := haPartB2_ge8 c₂ lam
+  have hd_p := twoBCorCfgFamily_dStar_props (a := a) (n₀ := n₀) ha8
+  have hvb := cfgTableVars_bounds_twoB (a := a) (n₀ := n₀) ha8 le_rfl
+  have hD_le_128 : (D : ℝ) ≤ 128 * Lℓ := by
+    let k_ℓ := Nat.ceil Lℓ
+    have hk_le : (k_ℓ : ℝ) ≤ 2 * Lℓ := by
+      have hceil := Nat.ceil_lt_add_one (show 0 ≤ Lℓ by linarith only [hLℓ6])
+      dsimp [k_ℓ]; linarith only [hceil, hLℓ6]
+    have ha_pow : a ≤ 2 ^ (2 * k_ℓ) := by
+      have hℓ_pow : ℓ ≤ (2 : ℝ) ^ (k_ℓ : ℝ) :=
+        le_rpow_of_logb_two_le (by linarith only [hℓ64]) (Nat.le_ceil Lℓ)
+      have har : (a : ℝ) ≤ ((2 ^ (2 * k_ℓ) : ℕ) : ℝ) := by
+        calc (a : ℝ) ≤ ℓ ^ 2 := ha_ℓ2
+          _ ≤ ((2 : ℝ) ^ (k_ℓ : ℝ)) ^ 2 := pow_le_pow_left₀ (by linarith only [hℓ64]) hℓ_pow 2
+          _ = ((2 ^ (2 * k_ℓ) : ℕ) : ℝ) := by
+              rw [← Real.rpow_natCast ((2 : ℝ) ^ (k_ℓ : ℝ)) 2, ← Real.rpow_mul (by norm_num),
+                show (k_ℓ : ℝ) * ((2 : ℕ) : ℝ) = ((2 * k_ℓ : ℕ) : ℝ) by push_cast; ring,
+                Real.rpow_natCast]
+              push_cast; rfl
+      exact_mod_cast har
+    have hcl_le : Nat.clog 2 a ≤ 2 * k_ℓ := (Nat.clog_le_iff_le_pow (by decide : 1 < 2)).mpr ha_pow
+    have hD_nat : D ≤ 64 * k_ℓ :=
+      (hd_p.2.2.2.2.1.trans (Nat.mul_le_mul_left 32 hcl_le)).trans_eq (by ring)
+    have hD_r : (D : ℝ) ≤ 64 * (k_ℓ : ℝ) := by exact_mod_cast hD_nat
+    linarith only [hD_r, hk_le]
+  have hmMax_ge1 : 1 ≤ cfgMaxVars cfg :=
+    Nat.le_trans (Nat.one_le_pow _ 2 (by decide))
+      ((show 2 ^ a ≤ n₀ + 2 ^ a + cfg.r_maj by omega).trans (le_max_left _ _))
+  have hmMax_le : cfgMaxVars cfg ≤ (2 ^ a) ^ 3 :=
+    max_le hvb.2.1.1 (max_le hvb.2.1.2.1 hvb.2.1.2.2)
+  have hM_4aD : rmDim D (cfgMaxVars cfg) ≤ 2 ^ (4 * a * D) := by
+    have h2m : 2 * cfgMaxVars cfg ≤ 2 ^ (4 * a) := by
+      calc 2 * cfgMaxVars cfg ≤ 2 * (2 ^ a) ^ 3 := Nat.mul_le_mul_left 2 hmMax_le
+        _ = 2 ^ (3 * a + 1) := by rw [← pow_mul, mul_comm a 3, ← pow_succ']
+        _ ≤ 2 ^ (4 * a) := Nat.pow_le_pow_right (by decide) (by omega)
+    calc rmDim D (cfgMaxVars cfg) ≤ (2 * cfgMaxVars cfg) ^ D := rmDim_le_two_mul_pow D hmMax_ge1
+      _ ≤ (2 ^ (4 * a)) ^ D := Nat.pow_le_pow_left h2m D
+      _ = 2 ^ (4 * a * D) := (pow_mul 2 (4 * a) D).symm
+  have h4aD_pow : 2 ^ (4 * a * D) ≤ 1 * lam ^ d_M := by
+    rw [one_mul]
+    have hexp : ((4 * a * D : ℕ) : ℝ) ≤ ℓ * (d_M : ℝ) := by
+      have h1 : (a : ℝ) * (D : ℝ) ≤ ((c₂ + 10) * (ℓ / Lℓ)) * (128 * Lℓ) :=
+        mul_le_mul hub hD_le_128 (Nat.cast_nonneg _) (by positivity)
+      have h2 : ((c₂ + 10) * (ℓ / Lℓ)) * (128 * Lℓ) = 128 * (c₂ + 10) * ℓ := by
+        field_simp [(show Lℓ ≠ 0 by linarith only [hLℓ6])]
+      have hd : 512 * (c₂ + 10) ≤ (d_M : ℝ) := by
+        dsimp [d_M]; push_cast; linarith [Nat.le_ceil (512 * (c₂ + 10))]
+      push_cast; nlinarith only [h1, h2, hd, hℓ64]
+    have hr : ((2 ^ (4 * a * D) : ℕ) : ℝ) ≤ ((lam ^ d_M : ℕ) : ℝ) := by
+      calc ((2 ^ (4 * a * D) : ℕ) : ℝ) = (2 : ℝ) ^ ((4 * a * D : ℕ) : ℝ) := by
+            rw [Real.rpow_natCast]; push_cast; rfl
+        _ ≤ (2 : ℝ) ^ (ℓ * (d_M : ℝ)) := Real.rpow_le_rpow_of_exponent_le (by norm_num) hexp
+        _ = ((lam ^ d_M : ℕ) : ℝ) := by
+            rw [Real.rpow_mul (by norm_num), Real.rpow_logb (by norm_num) (by norm_num) hlam_pos,
+                Real.rpow_natCast]
+            push_cast; rfl
+    exact_mod_cast hr
+  have hD_pos : 1 ≤ D := by
+    dsimp [D, cfg]; rw [hd_p.1]
+    change 1 ≤ prmHMask a * 8
+    have := prmHMask_ge_ten ha8; omega
+  have hn_4aD : 2 ^ a ≤ 2 ^ (4 * a * D) := Nat.pow_le_pow_right (by decide) (by nlinarith only [hD_pos])
+  exact ⟨hn_4aD.trans h4aD_pow, hM_4aD.trans h4aD_pow⟩
+
+
+end AlignmentAdditions
 
 end
 

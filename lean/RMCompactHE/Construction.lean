@@ -3177,4 +3177,120 @@ def CircPRMAssumption1
           FinDist.adv (CircPRMReal1 cfg) (CircPRMUnif1 cfg) D.acc ≤
             ((D.time : ℝ) + 1) * (2 : ℝ) ^ (-η * prmLambdaReal a cfg.dStar)
 
+
+/-! ### 1. Exact XOR and NAND Majority Evaluation Semantics for Two-Block One-Hot Encoding (`Construction.lean`) -/
+
+/-- Exact two-block one-hot majority-XOR evaluation identity complementing `prop_two_block`
+(`Proposition 6.4`, `construction.tex:113-121`). -/
+theorem eval_twoBlockXorPoly {a r : ℕ} (hr : 1 ≤ r)
+    (S : Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2) (j : Fin (2 ^ a))
+    (ct₀ ct₁ : Ct (2 ^ a) (2 ^ a))
+    (sel : Fin (2 ^ r - 1) × Fin (2 ^ a) → Fin (2 ^ a)) :
+    (twoBlockXorPoly (2 ^ (r - 1)) S j).eval
+        (packTwoCtVars ct₀ ct₁ (encodeTwoBlockOneHot sel)) =
+      majBool (fun t : Fin (2 ^ r - 1) => ctPhase S ct₀ (sel (t, j))) +
+      majBool (fun t : Fin (2 ^ r - 1) => ctPhase S ct₁ (sel (t, j))) := by
+  unfold twoBlockXorPoly
+  rw [BoolPoly.eval_add, eval_pullbackPoly, eval_pullbackPoly,
+    packTwoCtVars_comp_xorFirstRefEmb, packTwoCtVars_comp_xorSecondRefEmb,
+    (prop_two_block a).2.2.2.2.2.1 hr S j ct₀ sel,
+    (prop_two_block a).2.2.2.2.2.1 hr S j ct₁ sel]
+
+/-- Exact two-block one-hot majority-NAND evaluation identity complementing `prop_two_block`
+(`Proposition 6.4`, `construction.tex:113-121`). -/
+theorem eval_twoBlockNandPoly {a r' : ℕ} (hr' : 1 ≤ r')
+    (S_mid : Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2) (j : Fin (2 ^ a))
+    (ct₀ ct₁ : Ct (2 ^ a) (2 ^ a))
+    (sel : Fin (2 ^ r' - 1) × Fin (2 ^ a) → Fin (2 ^ a)) :
+    (twoBlockNandPoly (2 ^ (r' - 1)) S_mid j).eval
+        (packTwoCtVars ct₀ ct₁ (encodeTwoBlockOneHot sel)) =
+      1 + majBool (fun t : Fin (2 ^ r' - 1) => ctPhase S_mid ct₀ (sel (t, j))) *
+          majBool (fun t : Fin (2 ^ r' - 1) => ctPhase S_mid ct₁ (sel (t, j))) := by
+  unfold twoBlockNandPoly
+  rw [BoolPoly.eval_add, BoolPoly.eval_one, BoolPoly.eval_mul,
+    eval_pullbackPoly, eval_pullbackPoly,
+    packTwoCtVars_comp_xorFirstRefEmb, packTwoCtVars_comp_xorSecondRefEmb,
+    (prop_two_block a).2.2.2.2.2.1 hr' S_mid j ct₀ sel,
+    (prop_two_block a).2.2.2.2.2.1 hr' S_mid j ct₁ sel]
+
+/-- For all `8 ≤ a` and `dStar ≤ a`, `prmHMask a * dStar ≤ 2 ^ a`. -/
+lemma prmHMask_mul_le_two_pow {a dStar : ℕ} (ha : 8 ≤ a) (hd : dStar ≤ a) :
+    prmHMask a * dStar ≤ 2 ^ a := by
+  have hL : prmLSum a ≤ a ^ 3 := by
+    unfold prmLSum
+    have : 1 ≤ a ^ 3 := Nat.one_le_pow 3 a (by omega)
+    omega
+  have hclog : Nat.clog 2 (prmLSum a) ≤ 3 * a := by
+    rw [Nat.clog_le_iff_le_pow (by decide : 1 < 2)]
+    calc
+      prmLSum a ≤ a ^ 3 := hL
+      _ ≤ (2 ^ a) ^ 3 := Nat.pow_le_pow_left Nat.lt_two_pow_self.le 3
+      _ = 2 ^ (3 * a) := by rw [← pow_mul, mul_comm]
+  have hh_le : prmHMask a ≤ 3 * a + 3 := by
+    unfold prmHMask
+    omega
+  have hind : ∀ k : ℕ, (3 * (8 + k) + 3) * (8 + k) ≤ 2 ^ (8 + k) := by
+    intro k
+    induction k with
+    | zero => decide
+    | succ k ih =>
+        have hstep : (3 * (8 + (k + 1)) + 3) * (8 + (k + 1)) ≤
+            2 * ((3 * (8 + k) + 3) * (8 + k)) := by nlinarith
+        calc
+          (3 * (8 + (k + 1)) + 3) * (8 + (k + 1))
+            ≤ 2 * ((3 * (8 + k) + 3) * (8 + k)) := hstep
+          _ ≤ 2 * 2 ^ (8 + k) := Nat.mul_le_mul_left 2 ih
+          _ = 2 ^ (8 + (k + 1)) := by
+            rw [(pow_succ' 2 (8 + k)).symm, Nat.add_assoc]
+  obtain ⟨k, hk⟩ := Nat.exists_eq_add_of_le ha
+  have hsq_le : (3 * a + 3) * a ≤ 2 ^ a := by rw [hk]; exact hind k
+  exact (Nat.mul_le_mul hh_le hd).trans hsq_le
+
+/-! ### 3. Paper-Domain Circular / KDM Security Assumptions (`Construction.lean` & `WallaceBoot.lean`) -/
+
+/-- **Assumption 6.6(1) Restricted Strictly to the Paper's Assumption 4.2 / Algorithm 1 Domain**
+(`construction.tex:212-220`, `hardness.tex:40`):
+Restricts `CircPRMAssumption1` strictly to `(a, n₀)` in the paper's calibrated PRM-LPN domain:
+`8 ≤ a`, `2^a < n₀`, `cfg.h_mask = prmHMask a`, `cfg.L_sum = prmLSum a`, `Even cfg.dStar`,
+`4 ≤ cfg.dStar ≤ a`, and `2^a + cfg.h_mask * cfg.dStar ≤ m_op ≤ (2^a)^{C_m}` across all four
+tables `m_in, m_ref, m_xor, m_nand`. -/
+def CircPRMAssumption1Paper
+    (cfgFamily : ∀ (a n₀ : ℕ), EncodingConfig a n₀) (𝓜 : CompModel) : Prop :=
+  ∀ C_m : ℕ, 1 ≤ C_m →
+    ∃ (η : ℝ) (n_min : ℕ), 0 < η ∧ 1 ≤ n_min ∧
+      ∀ (a n₀ : ℕ),
+        let cfg := cfgFamily a n₀
+        n_min ≤ 2 ^ a →
+        8 ≤ a → 2 ^ a < n₀ →
+        cfg.h_mask = prmHMask a → cfg.L_sum = prmLSum a →
+        Even cfg.dStar → 4 ≤ cfg.dStar → cfg.dStar ≤ a →
+        2 ^ a + cfg.h_mask * cfg.dStar ≤ n₀ + 2 ^ a + cfg.r_maj →
+        n₀ + 2 ^ a + cfg.r_maj ≤ (2 ^ a) ^ C_m →
+        2 ^ a + cfg.h_mask * cfg.dStar ≤ 2 ^ a + 2 ^ a + cfg.r_maj →
+        2 ^ a + 2 ^ a + cfg.r_maj ≤ (2 ^ a) ^ C_m →
+        2 ^ a + cfg.h_mask * cfg.dStar ≤ (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + cfg.r_maj →
+        (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + cfg.r_maj ≤ (2 ^ a) ^ C_m →
+        2 ^ a + cfg.h_mask * cfg.dStar ≤ (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + cfg.r_nand →
+        (2 ^ a + 2 ^ a) + (2 ^ a + 2 ^ a) + cfg.r_nand ≤ (2 ^ a) ^ C_m →
+        ∀ D : FinDist.Distinguisher
+            (KeySwitchKey (cfg.h_mask * cfg.dStar) (n₀ + 2 ^ a + cfg.r_maj) (2 ^ a) ×
+             LevelEvk a n₀ cfg × LevelEvk a n₀ cfg),
+          𝓜.Admissible D →
+          FinDist.adv (CircPRMReal1 cfg) (CircPRMUnif1 cfg) D.acc ≤
+            ((D.time : ℝ) + 1) * (2 : ℝ) ^ (-η * prmLambdaReal a cfg.dStar)
+
+/-- `CircPRMAssumption1` implies `CircPRMAssumption1Paper`, and on any standard calibrated family
+(`h_mask = prmHMask a`, `L_sum = prmLSum a`) all four lower bounds `2^a + D* ≤ m_op` hold
+automatically once `8 ≤ a`, `2^a < n₀`, and `dStar ≤ a`. -/
+theorem circPRMAssumption1_imp_paper
+    {cfgFamily : ∀ (a n₀ : ℕ), EncodingConfig a n₀} {𝓜 : CompModel}
+    (h : CircPRMAssumption1 cfgFamily 𝓜) :
+    CircPRMAssumption1Paper cfgFamily 𝓜 := by
+  intro C_m hCm
+  obtain ⟨η, n_min, hη, hn_min, hbound⟩ := h C_m hCm
+  refine ⟨η, n_min, hη, hn_min, ?_⟩
+  intro a n₀ _cfg hn _ _ _ _ hev hd4 hda _ hm_in _ _ _ hm_xor _ hm_nand D hD
+  exact hbound a n₀ hn hev hd4 hda hm_in hm_xor hm_nand D hD
+
+
 end RMCompactHE

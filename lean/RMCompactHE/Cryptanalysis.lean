@@ -139,4 +139,145 @@ theorem ithm_cryptanalysis
            fun hs => h53.2.2 hs⟩,
           ⟨h54.2.2.1, (h54.2.2.2.1 n).2.2, h54.2.2.2.2.2⟩⟩
 
+
+/-- Umbrella asymptotic parameter-regime bundle for Section 5 / Informal Theorem 2 (`Cryptanalysis.lean`). -/
+theorem ithm_cryptanalysis_regimes :
+    -- (i) Top-degree linear tests asymptotic & calibrated query lower bounds
+    ((∀ (dStar h_mask L_sum c k q_lin : ℕ → ℕ) (mVec : ∀ n, Fin (c n) → ℕ)
+        {θ : ℝ}, 0 < θ → θ < 1 →
+        (∀ n, 1 ≤ dStar n ∧ 2 ≤ h_mask n ∧
+          h_mask n ≤ 2 ^ ((2 * dStar n).choose (dStar n) - 1) ∧
+          1 ≤ L_sum n ∧ 1 ≤ c n * k n ∧
+          (∀ ι : Fin (c n), h_mask n * dStar n ≤ mVec n ι)) →
+        (∀ B : ℝ, ∃ n₀, ∀ n ≥ n₀, B ≤ topLinExponent (dStar n) (h_mask n) (L_sum n)) →
+        (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀,
+          Real.logb 2 ((c n * k n : ℕ) : ℝ) ≤
+            ε * topLinExponent (dStar n) (h_mask n) (L_sum n)) →
+        (∀ n, (q_lin n : ℝ) ≤ θ * topLinExponent (dStar n) (h_mask n) (L_sum n)) →
+        ∃ n₀ : ℕ, ∀ n ≥ n₀,
+          1 ≤ topLinExponent (dStar n) (h_mask n) (L_sum n) ∧
+          ∀ {Out : Type}
+            (treeOfU : (∀ ι : Fin (c n), CoeffMat (h_mask n * dStar n) (mVec n ι) n) →
+              AdaptiveTopLinTree (c n) (mVec n) (h_mask n * dStar n) (k n) Out),
+            (∀ U_mat, (treeOfU U_mat).RespectsBudget (fun _ _ => q_lin n)) →
+            ∀ (post : (∀ ι : Fin (c n), CoeffMat (h_mask n * dStar n) (mVec n ι) n) → Out → ℝ),
+              (∀ U_mat out, 0 ≤ post U_mat out) →
+              (∀ U_mat out, post U_mat out ≤ 1) →
+              FinDist.adv
+                (DPRMLPNReal n (k n) (mVec n) (dStar n) (h_mask n) (L_sum n))
+                (DPRMLPNUnif n (k n) (mVec n) (dStar n) (h_mask n))
+                (fun M => post (fun ι => (M ι).1)
+                  ((treeOfU (fun ι' => (M ι').1)).run (fun ι j => topSliceCol (M ι).2 j))) ≤
+              (2 : ℝ) ^ (- ((1 - θ) / 2) * topLinExponent (dStar n) (h_mask n) (L_sum n))) ∧
+     (∀ (dStar : ℕ → ℕ) {c_d θ : ℝ}, 0 < c_d → 0 < θ → θ < 1 →
+        (∃ a₀ : ℕ, ∀ a ≥ a₀, c_d * (a : ℝ) / Real.logb 2 (a : ℝ) ≤ (dStar a : ℝ)) →
+        ∃ a₁ : ℕ, ∀ a ≥ a₁,
+          prmHMask a ≤ 2 ^ ((2 * dStar a).choose (dStar a) - 1) ∧
+          ((2 ^ a : ℕ) : ℝ) ^ ((c_d / 2) / Real.logb 2 (a : ℝ)) ≤
+            θ * topLinExponent (dStar a) (prmHMask a) (prmLSum a))) ∧
+    -- (iii-a) Odd-`d*` partial-derivative flattening key-recovery regimes (a1), (a2), (b)
+    ((∀ (r₀ h_mask : ℕ), 4 ≤ h_mask →
+       ∀ (L_sum s_vars m : ℕ → ℕ) {c_s : ℝ}, 0 < c_s →
+       (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀, (L_sum n : ℝ) ≤ (n : ℝ) ^ ε) →
+       (∀ n : ℕ, c_s * (n : ℝ) ≤ (s_vars n : ℝ) ∧ s_vars n ≤ m n) →
+       let dStar := 2 * r₀ + 1
+       let DStar := h_mask * dStar
+       let t := DStar / 2 - 1
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+           flatteningRankBound (s_vars n) dStar h_mask (L_sum n) t < (s_vars n).choose t ∧
+           (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+           ∀ s : Fin n → F2,
+             1 - (2 : ℝ) ^ (-(1 : ℝ) * (n : ℝ)) ≤
+               ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                 (ERM dStar (m n) h_mask (L_sum n))).prob
+                 (fun UE =>
+                   let Y : RM DStar (m n) :=
+                     ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                      BoolPoly.isDegLe_add
+                        (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                          BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                        UE.2.2⟩
+                   flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s)) ∧
+     (∀ (r₀ h_mask L_sum s_vars m : ℕ → ℕ)
+        {c_h1 c_h2 C_D C_L c_s : ℝ},
+        0 < c_h1 → c_h1 ≤ c_h2 → 0 < C_D → 0 ≤ C_L → 0 < c_s →
+        (∃ n_init : ℕ, ∀ n ≥ n_init,
+          c_h1 * Real.logb 2 (Real.logb 2 (n : ℝ)) ≤ (h_mask n : ℝ) ∧
+          (h_mask n : ℝ) ≤ c_h2 * Real.logb 2 (Real.logb 2 (n : ℝ)) ∧
+          ((h_mask n * (2 * r₀ n + 1) : ℕ) : ℝ) ≤ C_D * Real.logb 2 (n : ℝ) ∧
+          (L_sum n : ℝ) ≤ (Real.logb 2 (n : ℝ)) ^ C_L ∧
+          c_s * (n : ℝ) ≤ (s_vars n : ℝ) ∧ s_vars n ≤ m n) →
+        ∃ n₀ : ℕ, ∀ n ≥ n₀,
+          let dStar := 2 * r₀ n + 1
+          let DStar := h_mask n * dStar
+          let t := DStar / 2 - 1
+          ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+            flatteningRankBound (s_vars n) dStar (h_mask n) (L_sum n) t < (s_vars n).choose t ∧
+            (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+            ∀ s : Fin n → F2,
+              1 - (2 : ℝ) ^ (-(1 : ℝ) * (n : ℝ)) ≤
+                ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                  (ERM dStar (m n) (h_mask n) (L_sum n))).prob
+                  (fun UE =>
+                    let Y : RM DStar (m n) :=
+                      ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                       BoolPoly.isDegLe_add
+                         (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                           BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                         UE.2.2⟩
+                    flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s)) ∧
+     (∀ (r₀ : ℕ) (L_sum s_vars m : ℕ → ℕ) {ε_s : ℝ}, 0 < ε_s →
+        (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀, (L_sum n : ℝ) ≤ (n : ℝ) ^ ε) →
+        (∀ n : ℕ, ((3 * ((2 * r₀ + 1 : ℕ) : ℝ) + 1) / 2 + ε_s) * (n : ℝ) ≤ (s_vars n : ℝ) ∧
+          s_vars n ≤ m n) →
+        let dStar := 2 * r₀ + 1
+        let DStar := 3 * dStar
+        let t := DStar / 2
+        ∃ n₀ : ℕ, ∀ n ≥ n₀,
+          ∃ (hs_m : s_vars n ≤ m n) (ht_D : t ≤ DStar),
+            flatteningRankBound (s_vars n) dStar 3 (L_sum n) t < (s_vars n).choose t ∧
+            (s_vars n).choose (DStar - t) ≤ rmDim DStar (m n) ∧
+            ∀ s : Fin n → F2,
+              1 - (2 : ℝ) ^ (-(ε_s / 4) * (n : ℝ)) ≤
+                ((FinDist.unifType (Fin n → RM DStar (m n))).prod
+                  (ERM dStar (m n) 3 (L_sum n))).prob
+                  (fun UE =>
+                    let Y : RM DStar (m n) :=
+                      ⟨(∑ i : Fin n, (s i) • (UE.1 i).1) + UE.2.1,
+                       BoolPoly.isDegLe_add
+                         (BoolPoly.isDegLe_finset_sum _ _ fun i _ =>
+                           BoolPoly.isDegLe_smul _ (UE.1 i).2)
+                         UE.2.2⟩
+                    flatteningRecover (Fin.castLEEmb hs_m) t ht_D UE.1 Y = s))) ∧
+    -- (iii-b) Divided-power `poly(M(D*, m))` distinguishing regime
+    (∀ (dStar h_mask L_sum m : ℕ → ℕ) {c₀ c_m : ℝ}, 0 < c₀ → 0 < c_m →
+       (∀ n, 1 ≤ dStar n ∧ 2 ≤ h_mask n ∧ 1 ≤ L_sum n ∧
+         L_sum n ≤ (h_mask n * dStar n) / 3 ∧
+         (L_sum n : ℝ) ≤ c₀ * Real.logb 2 ((m n : ℝ) / ((h_mask n * dStar n : ℕ) : ℝ)) ∧
+         c_m * (n : ℝ) ≤ (m n : ℝ)) →
+       (∀ ε : ℝ, 0 < ε → ∃ n₀, ∀ n ≥ n₀,
+         ((h_mask n * dStar n : ℕ) : ℝ) ≤ (n : ℝ) ^ ε) →
+       ∃ n₀ : ℕ, ∀ n ≥ n₀,
+         let DStar := h_mask n * dStar n
+         let q := L_sum n + 1
+         let N_mon := ∑ k ∈ Finset.Icc 1 (min q n), n.choose k
+         let S₀ := 2 ^ q * (N_mon + n)
+         q * DStar ≤ m n ∧
+         2 * S₀ * (q * DStar).choose DStar + q * DStar * (m n).choose (DStar - 1) ≤
+           (m n).choose DStar ∧
+         N_mon ≤ rmDim DStar (m n) ∧
+         2 ^ (q * DStar) ≤ (rmDim DStar (m n)) ^ (Nat.ceil c₀ + 2) ∧
+         ∃ K : Fin S₀ → {S : Finset (Fin (m n)) // S.card = q * DStar},
+           1 - (2 : ℝ) ^ (-(n : ℝ)) ≤
+             FinDist.adv
+               (DPRMLPNReal n 1 (fun _ : Fin 1 => m n) (dStar n) (h_mask n) (L_sum n))
+               (DPRMLPNUnif n 1 (fun _ : Fin 1 => m n) (dStar n) (h_mask n))
+               (divPowerDistinguisher (L_sum := L_sum n) n K).acc) :=
+  ⟨thm_top_linear_asymptotic,
+   thm_flattening_regimes,
+   fun dStar h_mask L_sum m {_c₀ _c_m} hc₀ hc_m hp hDo =>
+     thm_pfaffian_regime dStar h_mask L_sum m hc₀ hc_m hp hDo⟩
+
+
 end RMCompactHE

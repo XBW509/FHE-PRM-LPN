@@ -565,4 +565,327 @@ def QuasiPolyPRMLPNAssumption (𝓜 : CompModel) : Prop :=
               (DPRMLPNUnif (2 ^ a) (2 ^ a) mVec dStar (prmHMask a)) D.acc ≤
               ((D.time : ℝ) + 1) * (2 : ℝ) ^ (-η * prmLambdaReal a dStar)
 
+
+/-! ### 3. Section 4 Parameter Calibrations, Top-Degree Support & Assumption Equivalence (`SchemeDefs.lean`) -/
+
+private lemma monom_mul_monom {m : ℕ} (A B : Finset (Fin m)) :
+    BoolPoly.monom A * BoolPoly.monom B = BoolPoly.monom (A ∪ B) := by
+  apply BoolPoly.eval_injective
+  ext x
+  simp [BoolPoly.prod_union_f2]
+
+private lemma prod_monom_eq_biUnion {m : ℕ} {α : Type*} [DecidableEq α]
+    (t : Finset α) (S : α → Finset (Fin m)) :
+    (∏ a ∈ t, BoolPoly.monom (S a)) = BoolPoly.monom (t.biUnion S) := by
+  induction t using Finset.induction_on with
+  | empty =>
+      apply BoolPoly.eval_injective
+      ext x; simp
+  | @insert a t ha ih =>
+      rw [Finset.prod_insert ha, ih, monom_mul_monom, Finset.biUnion_insert]
+
+/-- **Top-Degree Support of `ℰ_RM` (`intro.tex:26`)**:
+Whenever `h_mask ≥ 1`, `L_sum ≥ 1`, and `D* = h_mask · d* ≤ m`, every top-degree-`D*` monomial
+`S ⊆ [m]` (`|S| = h_mask · d*`) has strictly positive probability of having ANF coefficient `1`
+under `E ← ℰ_RM(d*, m, h_mask, L_sum)`. -/
+theorem erm_top_degree_support {dStar m h_mask L_sum : ℕ}
+    (hh : 1 ≤ h_mask) (hL : 1 ≤ L_sum)
+    (S : Finset (Fin m)) (hS : S.card = h_mask * dStar) :
+    0 < (ERM dStar m h_mask L_sum).prob (fun E => E.1.coeff S = 1) := by
+  have hcardS : Fintype.card S = h_mask * dStar := by rw [Fintype.card_coe, hS]
+  let eS : Fin (h_mask * dStar) ≃ S := (finCongr hcardS).symm.trans (Fintype.equivFin S).symm
+  let block (τ : Fin h_mask) : Finset (Fin m) :=
+    (Finset.univ : Finset (Fin dStar)).image (fun j => (eS (finProdFinEquiv (τ, j))).1)
+  have hblock_card : ∀ τ : Fin h_mask, (block τ).card = dStar := by
+    intro τ
+    dsimp [block]
+    rw [Finset.card_image_of_injective _ (fun j₁ j₂ h => by
+      have h1 : eS (finProdFinEquiv (τ, j₁)) = eS (finProdFinEquiv (τ, j₂)) := Subtype.ext h
+      exact (Prod.mk.inj (finProdFinEquiv.injective (eS.injective h1))).2)]
+    simp
+  have hbiUnion : (Finset.univ : Finset (Fin h_mask)).biUnion block = S := by
+    ext i
+    simp only [block, Finset.mem_biUnion, Finset.mem_univ, Finset.mem_image, true_and]
+    constructor
+    · rintro ⟨τ, j, rfl⟩; exact (eS _).2
+    · intro hiS
+      let idx := eS.symm ⟨i, hiS⟩
+      let p := finProdFinEquiv.symm idx
+      refine ⟨p.1, p.2, ?_⟩
+      have hp : finProdFinEquiv p = idx := finProdFinEquiv.apply_symm_apply idx
+      rw [hp]
+      change (eS (eS.symm ⟨i, hiS⟩)).1 = i
+      rw [eS.apply_symm_apply]
+  let ν₀ : Fin L_sum := ⟨0, hL⟩
+  let Q₀ : Fin L_sum × Fin h_mask → RM dStar m := fun ⟨ν, τ⟩ =>
+    if ν = ν₀ then
+      ⟨BoolPoly.monom (block τ), by
+        intro I hI
+        dsimp [BoolPoly.monom]
+        split_ifs with hEq
+        · subst hEq; rw [hblock_card τ] at hI; omega
+        · rfl⟩
+    else 0
+  have hQ₀_eval : (ermPolyFromFactors Q₀).1 = BoolPoly.monom S := by
+    unfold ermPolyFromFactors
+    dsimp
+    rw [Finset.sum_eq_single ν₀]
+    · simp only [Q₀, ↓reduceIte]
+      rw [prod_monom_eq_biUnion, hbiUnion]
+    · intro ν _ hne
+      refine Finset.prod_eq_zero (Finset.mem_univ (⟨0, hh⟩ : Fin h_mask)) ?_
+      simp [Q₀, hne]
+    · intro hnot; exact (hnot (Finset.mem_univ ν₀)).elim
+  unfold ERM
+  rw [FinDist.prob_map]
+  have hpmf_pos : 0 < (FinDist.unifType (Fin L_sum × Fin h_mask → RM dStar m)).pmf Q₀ := by
+    rw [FinDist.pmf_unifType]; positivity
+  have hle : (FinDist.unifType (Fin L_sum × Fin h_mask → RM dStar m)).pmf Q₀ ≤
+      (FinDist.unifType (Fin L_sum × Fin h_mask → RM dStar m)).prob
+        (fun Q => (ermPolyFromFactors Q).1.coeff S = 1) := by
+    rw [← FinDist.prob_eq_pmf]
+    refine FinDist.prob_mono _ fun Q hQ => ?_
+    subst hQ
+    rw [hQ₀_eval]
+    simp [BoolPoly.monom]
+  exact lt_of_lt_of_le hpmf_pos hle
+
+private lemma one_sub_mul_le_pow_one_sub {x : ℝ} (hx0 : 0 ≤ x) (hx1 : x ≤ 1) :
+    ∀ n : ℕ, 1 - (n : ℝ) * x ≤ (1 - x) ^ n
+  | 0 => by simp
+  | n + 1 => by
+      have ih := one_sub_mul_le_pow_one_sub hx0 hx1 n
+      rw [pow_succ]
+      have hmul := mul_le_mul_of_nonneg_right ih (by linarith : 0 ≤ 1 - x)
+      push_cast
+      nlinarith [mul_nonneg (Nat.cast_nonneg (α := ℝ) n) (sq_nonneg x)]
+
+theorem ermRate_lt_quarter_of_eight_mul {h_mask L_sum : ℕ}
+    (hL : 1 ≤ L_sum) (h8 : 8 * L_sum ≤ 2 ^ h_mask) :
+    0 < ermRate h_mask L_sum ∧
+    ermRate h_mask L_sum ≤ 1 / 8 ∧
+    ermRate h_mask L_sum < 1 / 4 := by
+  have hh3 : 3 ≤ h_mask := by
+    by_contra hlt
+    have : 8 * L_sum ≤ 2 ^ 2 := h8.trans (Nat.pow_le_pow_right (by decide) (by omega))
+    omega
+  let x : ℝ := 2 * ((1 / 2 : ℝ) ^ h_mask)
+  have hx_pos : 0 < x := by positivity
+  have hx_le : x ≤ 1 / (4 * (L_sum : ℝ)) := by
+    dsimp [x]
+    rw [one_div ((2 : ℝ)), inv_pow, show 2 * ((2 : ℝ) ^ h_mask)⁻¹ = 2 / (2 : ℝ) ^ h_mask from div_eq_mul_inv 2 _]
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    have h8r : (8 : ℝ) * (L_sum : ℝ) ≤ (2 : ℝ) ^ h_mask := by exact_mod_cast h8
+    linarith
+  have hx1 : x ≤ 1 := hx_le.trans (by
+    rw [div_le_one (by positivity)]
+    have : (1 : ℝ) ≤ (L_sum : ℝ) := by exact_mod_cast hL
+    linarith)
+  have hpow_lt1 : (1 - x) ^ L_sum < 1 :=
+    pow_lt_one₀ (by linarith) (by linarith) (by omega)
+  have hpow_ge : (3 / 4 : ℝ) ≤ (1 - x) ^ L_sum := by
+    have hLx : (L_sum : ℝ) * x ≤ 1 / 4 := by
+      have := mul_le_mul_of_nonneg_left hx_le (Nat.cast_nonneg (α := ℝ) L_sum)
+      have hLne : (L_sum : ℝ) ≠ 0 := by positivity
+      have hsimpl : (L_sum : ℝ) * (1 / (4 * (L_sum : ℝ))) = 1 / 4 := by field_simp [hLne]
+      linarith
+    exact (by linarith : (3 / 4 : ℝ) ≤ 1 - (L_sum : ℝ) * x).trans
+      (one_sub_mul_le_pow_one_sub hx_pos.le hx1 L_sum)
+  unfold ermRate
+  change 0 < (1 - (1 - x) ^ L_sum) / 2 ∧
+    (1 - (1 - x) ^ L_sum) / 2 ≤ 1 / 8 ∧
+    (1 - (1 - x) ^ L_sum) / 2 < 1 / 4
+  exact ⟨by linarith, by linarith, by linarith⟩
+
+theorem ermRate_calib_mem_interval {a : ℕ} (ha : 1 ≤ a) :
+    (58 / 1000 : ℝ) < ermRate (prmHMask a) (prmLSum a) ∧
+    ermRate (prmHMask a) (prmLSum a) ≤ (125 / 1000 : ℝ) := by
+  let L := prmLSum a
+  let h := prmHMask a
+  have hL1 : 1 ≤ L := by
+    dsimp [L, prmLSum]
+    have : 1 ≤ a ^ 3 := Nat.one_le_pow 3 a ha
+    omega
+  have h8 : 8 * L ≤ 2 ^ h := by
+    dsimp [h, prmHMask, L]
+    rw [pow_add, show 2 ^ 3 = 8 by decide, mul_comm _ 8]
+    exact Nat.mul_le_mul_left 8 (Nat.le_pow_clog (by decide : 1 < 2) (prmLSum a))
+  have hub : ermRate h L ≤ 125 / 1000 := by
+    have := (ermRate_lt_quarter_of_eight_mul hL1 h8).2.1
+    linarith
+  refine ⟨?_, hub⟩
+  by_cases ha1 : a = 1
+  · subst ha1
+    have hL_eq : L = 1 := rfl
+    have hh_eq : h = 3 := by decide
+    dsimp [h, L] at *
+    rw [hh_eq, hL_eq]
+    unfold ermRate; norm_num
+  · have ha2 : 2 ≤ a := by omega
+    have hL2 : 2 ≤ L := by
+      dsimp [L, prmLSum]
+      have : 8 ≤ a ^ 3 := Nat.pow_le_pow_left ha2 3
+      omega
+    have hcl_pos : 1 ≤ Nat.clog 2 L := by
+      by_contra hlt
+      have h0 : Nat.clog 2 L = 0 := by omega
+      have := Nat.le_pow_clog (by decide : 1 < 2) L
+      rw [h0] at this; omega
+    have hpow_lt : 2 ^ h < 16 * L := by
+      have hp := Nat.pow_pred_clog_lt_self (by decide : 1 < 2) (by omega : 1 < L)
+      dsimp [h, prmHMask]
+      have hsplit : Nat.clog 2 L + 3 = (Nat.clog 2 L - 1) + 4 := by omega
+      change 2 ^ (Nat.clog 2 L + 3) < 16 * L
+      rw [hsplit, pow_add, show 2 ^ 4 = 16 by decide, mul_comm]
+      exact Nat.mul_lt_mul_of_pos_left hp (by decide)
+    let x : ℝ := 2 * ((1 / 2 : ℝ) ^ h)
+    have hx_gt : 1 / (8 * (L : ℝ)) < x := by
+      dsimp [x]
+      rw [one_div ((2 : ℝ)), inv_pow, show 2 * ((2 : ℝ) ^ h)⁻¹ = 2 / (2 : ℝ) ^ h from div_eq_mul_inv 2 _]
+      rw [div_lt_div_iff₀ (by positivity) (by positivity)]
+      have h16 : (2 : ℝ) ^ h < 16 * (L : ℝ) := by exact_mod_cast hpow_lt
+      linarith
+    have hx_lt1 : x < 1 := by
+      have h2h : 8 ≤ 2 ^ h := by omega
+      dsimp [x]
+      rw [one_div ((2 : ℝ)), inv_pow, show 2 * ((2 : ℝ) ^ h)⁻¹ = 2 / (2 : ℝ) ^ h from div_eq_mul_inv 2 _]
+      rw [div_lt_one (by positivity)]
+      have : (8 : ℝ) ≤ (2 : ℝ) ^ h := by exact_mod_cast h2h
+      linarith
+    have h1x_le_exp : (1 - x) ^ L ≤ Real.exp (- (1 / 8 : ℝ)) := by
+      calc
+        (1 - x) ^ L ≤ (Real.exp (-x)) ^ L :=
+          pow_le_pow_left₀ (by linarith) (by linarith [Real.add_one_le_exp (-x)]) L
+        _ = Real.exp (-(L : ℝ) * x) := by rw [← Real.exp_nat_mul]; ring_nf
+        _ ≤ Real.exp (-(1 / 8 : ℝ)) := by
+          apply Real.exp_le_exp.mpr
+          have hLx : 1 / 8 < (L : ℝ) * x := by
+            have hLpos : (0 : ℝ) < (L : ℝ) := by positivity
+            have := mul_lt_mul_of_pos_left hx_gt hLpos
+            have hsimpl : (L : ℝ) * (1 / (8 * (L : ℝ))) = 1 / 8 := by field_simp [hLpos.ne']
+            linarith
+          linarith
+    have hexp_ub : Real.exp (-(1 / 8 : ℝ)) ≤ (64 / 65 : ℝ) ^ 8 := by
+      have h64 : (65 / 64 : ℝ) ^ 8 ≤ Real.exp (1 / 8 : ℝ) := by
+        calc
+          (65 / 64 : ℝ) ^ 8 = (1 / 64 + 1 : ℝ) ^ 8 := by norm_num
+          _ ≤ (Real.exp (1 / 64 : ℝ)) ^ 8 :=
+              pow_le_pow_left₀ (by norm_num) (Real.add_one_le_exp (1 / 64 : ℝ)) 8
+          _ = Real.exp (1 / 8 : ℝ) := by rw [← Real.exp_nat_mul]; norm_num
+      have hmul := mul_le_mul_of_nonneg_left h64 (Real.exp_pos (-(1 / 8 : ℝ))).le
+      rw [← Real.exp_add, show -(1 / 8 : ℝ) + 1 / 8 = 0 by ring, Real.exp_zero] at hmul
+      have hmul2 := mul_le_mul_of_nonneg_right hmul (by positivity : (0 : ℝ) ≤ (64 / 65 : ℝ) ^ 8)
+      have hcancel : (65 / 64 : ℝ) ^ 8 * (64 / 65 : ℝ) ^ 8 = 1 := by norm_num
+      nlinarith
+    unfold ermRate
+    change (58 / 1000 : ℝ) < (1 - (1 - x) ^ L) / 2
+    have hnum : (58 / 1000 : ℝ) < (1 - (64 / 65 : ℝ) ^ 8) / 2 := by norm_num
+    linarith [h1x_le_exp.trans hexp_ub]
+
+private lemma poly_lt_four_two_pow : ∀ a ≥ 20, (a ^ 3 + 3) * a ^ 2 < 4 * 2 ^ a := by
+  intro a ha
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le ha
+  induction k with
+  | zero => decide
+  | succ k ih =>
+      have hk : 20 ≤ 20 + k := by omega
+      have ih' := ih hk
+      have hgrow : (((20 + k) + 1) ^ 3 + 3) * ((20 + k) + 1) ^ 2 <
+          2 * (((20 + k) ^ 3 + 3) * (20 + k) ^ 2) := by
+        let m := 20 + k
+        have hm20 : 20 ≤ m := hk
+        change ((m + 1) ^ 3 + 3) * (m + 1) ^ 2 < 2 * ((m ^ 3 + 3) * m ^ 2)
+        nlinarith [pow_nonneg (Nat.zero_le m) 3,
+          show 20 * m ^ 4 ≤ m ^ 5 by
+            calc 20 * m ^ 4 ≤ m * m ^ 4 := Nat.mul_le_mul_right _ hm20
+              _ = m ^ 5 := by ring]
+      have h2 : 4 * 2 ^ ((20 + k) + 1) = 2 * (4 * 2 ^ (20 + k)) := by rw [pow_succ]; ring
+      change (((20 + k) + 1) ^ 3 + 3) * ((20 + k) + 1) ^ 2 < 4 * 2 ^ ((20 + k) + 1)
+      omega
+
+theorem prmLambdaReal_branches :
+    (∀ a dStar : ℕ, 4 ≤ a → a ≤ 16 → 4 ≤ dStar → dStar ≤ a →
+      prmLambdaReal a dStar = ((2 ^ a : ℕ) : ℝ) / (a : ℝ)) ∧
+    (∀ a : ℕ, 17 ≤ a → a ≤ 19 →
+      prmLambdaReal a 4 = ((prmLSum a * 4 : ℕ) : ℝ) ∧
+      ((prmLSum a * 4 : ℕ) : ℝ) < ((2 ^ a : ℕ) : ℝ) / (a : ℝ) ∧
+      prmLambdaReal a a = ((2 ^ a : ℕ) : ℝ) / (a : ℝ) ∧
+      ((2 ^ a : ℕ) : ℝ) / (a : ℝ) < ((prmLSum a * a : ℕ) : ℝ)) ∧
+    (∀ a dStar : ℕ, 20 ≤ a → 4 ≤ dStar → dStar ≤ a →
+      ((prmLSum a * dStar : ℕ) : ℝ) < ((2 ^ a : ℕ) : ℝ) / (a : ℝ) ∧
+      prmLambdaReal a dStar = ((prmLSum a * dStar : ℕ) : ℝ)) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro a dStar ha4 ha16 hd4 _hda
+    unfold prmLambdaReal
+    apply min_eq_right
+    rw [div_le_iff₀ (by positivity : (0 : ℝ) < (a : ℝ))]
+    suffices hnat : 2 ^ a ≤ prmLSum a * 4 * a by
+      have hle : prmLSum a * 4 * a ≤ prmLSum a * dStar * a :=
+        Nat.mul_le_mul_right a (Nat.mul_le_mul_left _ hd4)
+      exact_mod_cast hnat.trans hle
+    interval_cases a <;> decide
+  · intro a ha17 ha19
+    unfold prmLambdaReal prmLSum
+    interval_cases a <;> norm_num
+  · intro a dStar ha20 _hd4 hda
+    have hlt : ((prmLSum a * dStar : ℕ) : ℝ) < ((2 ^ a : ℕ) : ℝ) / (a : ℝ) := by
+      rw [lt_div_iff₀ (by positivity : (0 : ℝ) < (a : ℝ))]
+      suffices hnat : prmLSum a * a * a < 2 ^ a by
+        have hle : prmLSum a * dStar * a ≤ prmLSum a * a * a :=
+          Nat.mul_le_mul_right a (Nat.mul_le_mul_left _ hda)
+        exact_mod_cast lt_of_le_of_lt hle hnat
+      unfold prmLSum
+      have hp := poly_lt_four_two_pow a ha20
+      have hdiv : (a ^ 3 + 3) / 4 * 4 ≤ a ^ 3 + 3 := Nat.div_mul_le_self _ 4
+      have hmul := Nat.mul_le_mul_right (a ^ 2) hdiv
+      nlinarith
+    exact ⟨hlt, min_eq_left hlt.le⟩
+
+theorem quasiPolyPRMLPNAssumption_iff_real (𝓜 : CompModel) :
+    QuasiPolyPRMLPNAssumption 𝓜 ↔
+      (∀ C_m : ℝ, 1 ≤ C_m →
+        ∃ (η : ℝ) (n_min : ℕ), 0 < η ∧ 1 ≤ n_min ∧
+          ∀ (a dStar c : ℕ),
+            n_min ≤ 2 ^ a →
+            Even dStar → 4 ≤ dStar → dStar ≤ a →
+            (c = 1 ∨ c = 2) →
+            ∀ (mVec : Fin c → ℕ),
+              (∀ ι : Fin c, 2 ^ a + prmHMask a * dStar ≤ mVec ι ∧
+                (mVec ι : ℝ) ≤ ((2 ^ a : ℕ) : ℝ) ^ C_m) →
+              ∀ D : FinDist.Distinguisher
+                  (∀ ι : Fin c,
+                    CoeffMat (prmHMask a * dStar) (mVec ι) (2 ^ a) ×
+                    CoeffMat (prmHMask a * dStar) (mVec ι) (2 ^ a)),
+                𝓜.Admissible D →
+                FinDist.adv
+                  (DPRMLPNReal (2 ^ a) (2 ^ a) mVec dStar (prmHMask a) (prmLSum a))
+                  (DPRMLPNUnif (2 ^ a) (2 ^ a) mVec dStar (prmHMask a)) D.acc ≤
+                  ((D.time : ℝ) + 1) * (2 : ℝ) ^ (-η * prmLambdaReal a dStar)) := by
+  constructor
+  · intro h C_m hCm
+    let K : ℕ := Nat.ceil C_m
+    have hK1 : 1 ≤ K := Nat.ceil_pos.mpr (by linarith)
+    obtain ⟨η, n_min, hη, hnmin, hbound⟩ := h K hK1
+    refine ⟨η, n_min, hη, hnmin, fun a dStar c hn hdE hd4 hda hc mVec hm D hAdm => ?_⟩
+    apply hbound a dStar c hn hdE hd4 hda hc mVec ?_ D hAdm
+    intro ι
+    refine ⟨(hm ι).1, ?_⟩
+    have hbase : (1 : ℝ) ≤ ((2 ^ a : ℕ) : ℝ) := by
+      exact_mod_cast (Nat.one_le_pow a 2 (by decide))
+    have hr : (mVec ι : ℝ) ≤ (((2 ^ a) ^ K : ℕ) : ℝ) := by
+      calc
+        (mVec ι : ℝ) ≤ ((2 ^ a : ℕ) : ℝ) ^ C_m := (hm ι).2
+        _ ≤ ((2 ^ a : ℕ) : ℝ) ^ (K : ℝ) := Real.rpow_le_rpow_of_exponent_le hbase (Nat.le_ceil C_m)
+        _ = (((2 ^ a) ^ K : ℕ) : ℝ) := by rw [Real.rpow_natCast]; push_cast; rfl
+    exact_mod_cast hr
+  · intro h C_m hCm
+    obtain ⟨η, n_min, hη, hnmin, hbound⟩ := h (C_m : ℝ) (by exact_mod_cast hCm)
+    refine ⟨η, n_min, hη, hnmin, fun a dStar c hn hdE hd4 hda hc mVec hm D hAdm => ?_⟩
+    apply hbound a dStar c hn hdE hd4 hda hc mVec ?_ D hAdm
+    intro ι
+    refine ⟨(hm ι).1, ?_⟩
+    rw [Real.rpow_natCast]
+    exact_mod_cast (hm ι).2
+
+
 end RMCompactHE
