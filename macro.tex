@@ -1,5 +1,28 @@
 %!TEX root = main.tex
-% Notation macros built on crypto/crypto.sty
+% Paper notation macros
+\newcommand{\csp}{\ensuremath{\lambda}\xspace}
+\newcommand{\onesec}{\ensuremath{1^{\lambda}}\xspace}
+\newcommand{\poly}{\ensuremath{\mathsf{poly}}}
+\newcommand{\negl}{\ensuremath{\mathsf{negl}}\xspace}
+\newcommand{\eps}{\ensuremath{\epsilon}}
+\newcommand{\Adv}{\ensuremath{\mathcal{A}}\xspace}
+\newcommand{\indcpa}{\textsf{IND-CPA}\xspace}
+
+\newcommand{\EE}{\ensuremath{\mathbb{E}}\xspace}
+\newcommand{\FF}{\ensuremath{\mathbb{F}}\xspace}
+\newcommand{\ZZ}{\ensuremath{\mathbb{Z}}\xspace}
+\newcommand{\AAA}{\ensuremath{\mathcal{A}}\xspace}
+\newcommand{\BBB}{\ensuremath{\mathcal{B}}\xspace}
+\newcommand{\EEE}{\ensuremath{\mathcal{E}}\xspace}
+\newcommand{\SSS}{\ensuremath{\mathcal{S}}\xspace}
+\newcommand{\XXX}{\ensuremath{\mathcal{X}}\xspace}
+
+\newcommand{\xor}{\ensuremath{\oplus}}
+\newcommand{\Xor}{\ensuremath{\bigoplus}}
+\newcommand{\ceil}[1]{\ensuremath{\lceil{#1}\rceil}}
+\newcommand{\floor}[1]{\ensuremath{\lfloor{#1}\rfloor}}
+\newcommand{\pair}[2]{\ensuremath{\langle{#1,#2}\rangle}}
+
 \newcommand{\sample}{\stackrel{{\scriptscriptstyle \mkern4mu _\$}}{\gets}}
 \newcommand{\shortsection}[1]{\smallskip\noindent{\bfseries #1}}
 \newcommand{\etal}{et al.\@\xspace}
@@ -16,7 +39,20 @@
 \newcommand{\Coeff}{\mathsf{Coeff}}
 \newcommand{\XOF}{\mathsf{XOF}}
 
-% Column vectors (bold lowercase via bm in crypto.sty) and matrices (bold uppercase)
+% Column vectors (bold lowercase) and matrices (bold uppercase)
+\newcommand{\veca}{{\ensuremath{\bm{a}}\xspace}}
+\newcommand{\vecb}{{\ensuremath{\bm{b}}\xspace}}
+\newcommand{\vece}{{\ensuremath{\bm{e}}\xspace}}
+\newcommand{\veci}{{\ensuremath{\bm{i}}\xspace}}
+\newcommand{\vecm}{{\ensuremath{\bm{m}}\xspace}}
+\newcommand{\vecr}{{\ensuremath{\bm{r}}\xspace}}
+\newcommand{\vecs}{{\ensuremath{\bm{s}}\xspace}}
+\newcommand{\vecu}{{\ensuremath{\bm{u}}\xspace}}
+\newcommand{\vecv}{{\ensuremath{\bm{v}}\xspace}}
+\newcommand{\vecw}{{\ensuremath{\bm{w}}\xspace}}
+\newcommand{\vecx}{{\ensuremath{\bm{x}}\xspace}}
+\newcommand{\vecy}{{\ensuremath{\bm{y}}\xspace}}
+\newcommand{\vecz}{{\ensuremath{\bm{z}}\xspace}}
 \newcommand{\vecrho}{{\ensuremath{\bm{\rho}}\xspace}}
 \newcommand{\vecxi}{{\ensuremath{\bm{\xi}}\xspace}}
 \newcommand{\vecalpha}{{\ensuremath{\bm{\alpha}}\xspace}}
@@ -46,7 +82,13 @@
 \newcommand{\matW}{{\ensuremath{\mathbf{W}}\xspace}}
 \newcommand{\matY}{{\ensuremath{\mathbf{Y}}\xspace}}
 
-% FHE keys, ciphertexts, and schemes
+% FHE algorithms, keys, ciphertexts, and schemes
+\newcommand{\KeyGen}{{\ensuremath{\mathsf{KeyGen}}}\xspace}
+\newcommand{\Enc}{{\ensuremath{\mathsf{Enc}}}\xspace}
+\newcommand{\Dec}{{\ensuremath{\mathsf{Dec}}}\xspace}
+\newcommand{\Eval}{{\ensuremath{\mathsf{Eval}}}\xspace}
+\newcommand{\pk}{{\ensuremath{\mathsf{pk}}}\xspace}
+\newcommand{\sk}{{\ensuremath{\mathsf{sk}}}\xspace}
 \newcommand{\evk}{{\ensuremath{\mathsf{evk}}}\xspace}
 \newcommand{\bk}{{\ensuremath{\mathsf{bk}}}\xspace}
 \newcommand{\ct}{{\ensuremath{\mathsf{ct}}}\xspace}
