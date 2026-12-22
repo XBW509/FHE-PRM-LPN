@@ -3,7 +3,8 @@
 # local dependency. With --clean use a new build directory and reuse Mathlib.
 set -euo pipefail
 cd "$(dirname "$0")"
-modules=(Prob ReedMuller Prelim SchemeDefs Construction WallaceBoot Correctness
+modules=(Prob ReedMuller Prelim SchemeDefs Construction PaperAlgorithm WallaceBoot Trace
+         KeyTranscript Correctness PaperSize PaperTables
          IndCpa Security Sizes Observed LeveledReuse TableGrowth Sampling Learning Paper)
 case "${1:-}" in
   --clean)

@@ -78,13 +78,101 @@
 \newcommand{\SchemeFHE}{{\ensuremath{\mathsf{RM\text{-}FHE}}}\xspace}
 \newcommand{\SchemeBoot}{{\ensuremath{\mathsf{RM\text{-}BootFHE}}}\xspace}
 
-% Lean 4 formalization badges (plain / variant / partial)
-\newcommand{\leanbadge}[3]{%
-  \leavevmode\hbox{}\hspace{0pt plus 1fill}\penalty 50\hspace{0pt plus -1fill}%
+% Lean 4 formalization badges. Source lines refer to the checked proof revision.
+\newcommand{\leanrepo}{https://github.com/XBW509/FHE-PRM-LPN/blob/de1353fb08e485ae9d205bdf66d01b216bf9bcb2/lean}
+\newcommand{\LeanLocation}[3]{%
+  \expandafter\def\csname leanloc:\detokenize{#1}\endcsname{RMCompactHE/#2.lean\#L#3}}
+% BEGIN LEAN SOURCE MAP
+\LeanLocation{CircPRMAssumption1}{Construction}{3162}
+\LeanLocation{CircPRMAssumption2}{WallaceBoot}{2287}
+\LeanLocation{DLPNReal}{Prelim}{369}
+\LeanLocation{DPRMLPNReal}{HardnessDefs}{515}
+\LeanLocation{ERM}{HardnessDefs}{141}
+\LeanLocation{LeveledHESpec}{Prelim}{1530}
+\LeanLocation{MultiColDLPNReal}{Prelim}{385}
+\LeanLocation{MultiHopFHESpec}{Prelim}{1701}
+\LeanLocation{NormalFormDLPNReal}{Prelim}{380}
+\LeanLocation{QuasiPolyPRMLPNAssumption}{HardnessDefs}{557}
+\LeanLocation{RelaxedLeveledHESpec}{Prelim}{1628}
+\LeanLocation{SLPN}{Prelim}{363}
+\LeanLocation{SPRMLPN}{HardnessDefs}{501}
+\LeanLocation{SubexpLowNoiseLPNAssumption}{Prelim}{1482}
+\LeanLocation{cor\_fhe\_cpa}{Security}{7987}
+\LeanLocation{cor\_low\_deg\_lpn}{HardnessDefs}{3256}
+\LeanLocation{cyclicEvalHop}{Construction}{3073}
+\LeanLocation{erm\_marginal\_ber}{HardnessDefs}{192}
+\LeanLocation{evalNAND}{Construction}{2722}
+\LeanLocation{evalRef}{Construction}{2707}
+\LeanLocation{evalXOR}{Construction}{2714}
+\LeanLocation{ithm\_cryptanalysis}{Cryptanalysis}{41}
+\LeanLocation{ithm\_fhe}{Security}{8248}
+\LeanLocation{ithm\_lhe}{Security}{8178}
+\LeanLocation{ithm\_reductions}{Hardness}{24}
+\LeanLocation{lem\_column}{HardnessDefs}{1525}
+\LeanLocation{lem\_lucas\_maj}{Prelim}{113}
+\LeanLocation{lem\_pigeonhole\_deg}{Construction}{1424}
+\LeanLocation{lem\_triangular\_lattice}{HardnessDefs}{1089}
+\LeanLocation{lem\_vandermonde}{Prelim}{244}
+\LeanLocation{leveledEval}{Construction}{2910}
+\LeanLocation{paperDec}{PaperAlgorithm}{29}
+\LeanLocation{paperEnc}{PaperAlgorithm}{18}
+\LeanLocation{paperKeyGen}{PaperAlgorithm}{14}
+\LeanLocation{prop\_key\_cascade}{KeyCascade}{1325}
+\LeanLocation{prop\_maj\_deg\_lb\_paper}{PaperTables}{10}
+\LeanLocation{prop\_two\_block}{Construction}{2443}
+\LeanLocation{prop\_two\_block\_tables}{PaperTables}{148}
+\LeanLocation{prop\_wallace\_boot}{WallaceBoot}{1817}
+\LeanLocation{prop\_xor\_deg}{Construction}{850}
+\LeanLocation{prop\_zero\_slice}{LinearTests}{4323}
+\LeanLocation{rem\_brakerski}{IndCpa}{4005}
+\LeanLocation{thm\_correctness\_trace}{Correctness}{2258}
+\LeanLocation{thm\_eval\_query}{HardnessDefs}{1788}
+\LeanLocation{thm\_eval\_query\_rand}{HardnessDefs}{3222}
+\LeanLocation{thm\_flattening}{AlgebraicAttacks}{2077}
+\LeanLocation{thm\_ind\_cpa}{IndCpa}{3939}
+\LeanLocation{thm\_pfaffian\_lpn}{AlgebraicAttacks}{4041}
+\LeanLocation{thm\_search\_to\_decision}{SearchToDecision}{1834}
+\LeanLocation{thm\_top\_linear\_bound}{LinearTests}{2038}
+\LeanLocation{thm\_univ\_closure\_observed}{Correctness}{4763}
+% END LEAN SOURCE MAP
+\newcommand{\leansource}[2]{%
+  \ifsubmission
+    \textcolor{black}{#2}%
+  \else
+    \ifcsname leanloc:\detokenize{#1}\endcsname
+      \href{\leanrepo/\csname leanloc:\detokenize{#1}\endcsname}{\textcolor{black}{#2}}%
+    \else
+      \PackageError{lean}{Missing Lean source location for \detokenize{#1}}{Regenerate the Lean source map.}%
+    \fi
+  \fi}
+\newcommand{\leanboxinline}[3]{%
   \tikz[baseline=(leanbox.base)]\node[
     inner xsep=3.0pt, inner ysep=1.2pt, rounded corners=1.8pt,
-    fill=#1, draw=#2, line width=0.35pt, font=\scriptsize\normalfont
-  ] (leanbox) {#3};\xspace}
-\newcommand{\lean}[1]{\leanbadge{leanbg}{leanborder}{\textsf{Lean:}~\texttt{#1}}}
-\newcommand{\leanvariant}[1]{\leanbadge{leanvarbg}{leanvarborder}{\textsf{Lean~(variant):}~\texttt{#1}}}
-\newcommand{\leanpartial}[1]{\leanbadge{leanvarbg}{leanvarborder}{\textsf{Lean~(partial):}~\texttt{#1}}}
+    fill=#1, draw=#2, text=black, line width=0.35pt, font=\scriptsize\normalfont
+  ] (leanbox) {#3};}
+% One-name badges link as a whole. In a group each name has its own target.
+\ExplSyntaxOn
+\seq_new:N \l__rm_lean_names_seq
+\NewDocumentCommand{\leanbadge}{mmmm}
+  {
+    \leavevmode\hbox{}\hspace{0pt~plus~1fill}\penalty 50\hspace{0pt~plus~-1fill}
+    \group_begin:
+    \seq_set_from_clist:Nn \l__rm_lean_names_seq {#4}
+    \int_compare:nNnTF {\seq_count:N \l__rm_lean_names_seq} = {1}
+      {\leansource{#4}{\leanboxinline{#1}{#2}{\textsf{#3:}~\texttt{#4}}}}
+      {
+        \leanboxinline{#1}{#2}{
+          \seq_map_indexed_inline:Nn \l__rm_lean_names_seq
+            {
+              \int_compare:nNnTF {##1} = {1}
+                {\leansource{##2}{\textsf{#3:}~\texttt{##2}}}
+                {,~\leansource{##2}{\texttt{##2}}}
+            }
+        }
+      }
+    \group_end:\xspace
+  }
+\ExplSyntaxOff
+\newcommand{\lean}[1]{\leanbadge{leanbg}{leanborder}{Lean}{#1}}
+\newcommand{\leanvariant}[1]{\leanbadge{leanvarbg}{leanvarborder}{Lean~(variant)}{#1}}
+\newcommand{\leanpartial}[1]{\leanbadge{leanvarbg}{leanvarborder}{Lean~(partial)}{#1}}

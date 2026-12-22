@@ -4,11 +4,11 @@ This directory contains the machine-checked Lean 4 formalization accompanying th
 
 - **Toolchain:** `leanprover/lean4:v4.33.1` (`lean-toolchain`)
 - **Mathlib:** `v4.33.1` (`lakefile.toml`)
-- **Scope:** Covers **34 labelled items** across Sections 1 and 3–7 of the manuscript (Informal Theorems 1–4, Algorithms 1–2, and 28 numbered definitions, assumptions, lemmas, propositions, theorems, remarks, and corollaries), with manuscript tags for **13** direct (`plain`), **11** interface/assumption/model (`variant`), and **10** specified-part (`partial`) items. Running costs are modeled via declared algebraic cost functions, and quantum circuit semantics remain external to Lean.
+- **Scope:** Covers **34 labelled items** across Sections 1 and 3–7 of the manuscript (Informal Theorems 1–4, Algorithms 1–2, and 28 numbered definitions, assumptions, lemmas, propositions, theorems, remarks, and corollaries), comprising **18** direct (`plain`), **9** interface/assumption/model (`variant`), and **7** specified-part (`partial`) items in the full library. Running costs are modeled via declared algebraic cost functions, and quantum circuit semantics remain external to Lean.
 - **Full-library verification criteria**
   - `lake build` compiles with **0 errors and 0 warnings**.
   - `./scripts_check_no_sorry.sh` confirms **0** `sorry`, **0** `admit`, **0** user-added `axiom`, **0** `native_decide`, **0** same-line `: Prop := True` stub definitions, and **0** bare `import Mathlib`.
-  - `#print axioms` and `Lean.collectAxioms` across all compiled modules confirm that every Lean declaration depends solely on `{propext, Classical.choice, Quot.sound}`.
+  - `#print axioms` and `Lean.collectAxioms` across all first-party modules confirm that every Lean declaration depends solely on `{propext, Classical.choice, Quot.sound}`.
   - `lake env leanchecker RMCompactHE` performs Lean kernel replay across all compiled `.olean` artifacts with exit code `0`.
 
 See [`CORRESPONDENCE.md`](CORRESPONDENCE.md) for the complete item-by-item mapping between paper labels, Lean declaration names, source locations, tag classifications (`plain`, `variant`, `partial`), and modelling conventions.
@@ -44,52 +44,19 @@ lake build
 # 4. Run Lean kernel replay using leanchecker
 lake env leanchecker RMCompactHE
 
-# 5. Exhaustive foundational-axiom audit across all compiled first-party modules
-lake env lean --stdin <<'LEAN'
-import Lean
-import RMCompactHE
+# 5. Check transitive axiom dependencies for every first-party declaration
+lake env lean checks/AllAxioms.lean
 
-open Lean in
-#eval show MetaM Unit from do
-  let env ← getEnv
-  let allow : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-  let mut modIdxs : Array ModuleIdx := #[]
-  for idx in [:env.header.moduleNames.size] do
-    if (`RMCompactHE).isPrefixOf env.header.moduleNames[idx]! then
-      modIdxs := modIdxs.push idx
-  let mut totalConsts := 0
-  let mut totalThms := 0
-  for (c, info) in env.constants.toList do
-    if let some midx := env.getModuleIdxFor? c then
-      if modIdxs.contains midx then
-        totalConsts := totalConsts + 1
-        if let .thmInfo _ := info then totalThms := totalThms + 1
-        let extra := (← collectAxioms c).filter (!allow.contains ·)
-        if !extra.isEmpty then throwError s!"Disallowed axioms on {c}: {extra}"
-  IO.println s!"Verified {totalConsts} constants ({totalThms} theorems) across {modIdxs.size} modules: 0 disallowed axioms."
+# 6. Run deterministic small cases with Python 3.9 or later
+python checks/check_paper_bridges.py
 
-#print axioms RMCompactHE.ithm_reductions
-#print axioms RMCompactHE.ithm_cryptanalysis
-#print axioms RMCompactHE.ithm_lhe
-#print axioms RMCompactHE.ithm_fhe
-#print axioms RMCompactHE.not_admissible_fullParity_of_small_time
-#print axioms RMCompactHE.thm_search_to_decision
-#print axioms RMCompactHE.thm_top_linear_bound
-#print axioms RMCompactHE.prop_wallace_boot
-#print axioms RMCompactHE.thm_correctness_paper
-#print axioms RMCompactHE.thm_univ_closure_paper
-#print axioms RMCompactHE.UniversalClosure.leveled
-#print axioms RMCompactHE.thm_ind_cpa
-#print axioms RMCompactHE.cor_fhe_cpa
-#print axioms RMCompactHE.cor_fhe_cpa_part_a_error
-#print axioms RMCompactHE.freshEncryptValid_sharp
-#print axioms RMCompactHE.cor_fhe_cpa_part_b2_entry
-#print axioms RMCompactHE.cor_fhe_cpa_part_b2_entry_bigO
-#print axioms RMCompactHE.cor_fhe_cpa_part_b2_entry_negligible
-LEAN
+# 7. Match the paper tags and source lines against the audit manifest
+python checks/check_correspondence.py
 ```
 
-*(Note: on Windows PowerShell, pass a UTF-8 no-BOM `.lean` file containing the commands above to `lake env lean <file>.lean` rather than piping a BOM-prefixed stream into `--stdin`, and ensure `git` is on `PATH` when invoking `lake env`.)*
+The non-anonymous PDF links each displayed Lean name to the corresponding declaration at the proof revision pinned in `macro.tex`. The check validates the current declaration locations in `CORRESPONDENCE.md` separately from the published line numbers. It requires the pinned Git revision locally. To publish new links, set `\leanrepo` to the verified commit and run `python checks/check_correspondence.py --write-links` before rebuilding the PDF. Submission mode omits the repository links.
+
+See [EVIDENCE.md](EVIDENCE.md) for the original pinned revision’s verification record and the five updated correspondences.
 
 ---
 
@@ -109,15 +76,20 @@ LEAN
 | `RMCompactHE/Cryptanalysis.lean` | 142 | **Section 1 & 5 aggregator:** Bundles Informal Theorem 2 (`ithm_cryptanalysis`). |
 | `RMCompactHE/Construction.lean` | 3,180 | **Section 6.1–6.4:** Repetition-code invariant, sparse-LPN encryption, majority decryption, key-switching tables, refresh/XOR exact degree (`prop_xor_deg`), shared-randomness NAND degree (`lem_pigeonhole_deg`), uniform-randomness degree lower bound (`prop_maj_deg_lb`), exact degree-`2` two-block one-hot encoding (`prop_two_block`), Algorithms 1–2 (`leveledKeyGen`, `leveledEval`, `cyclicEvalHop`), and `CircPRMAssumption1`. |
 | `RMCompactHE/WallaceBoot.lean` | 2,306 | **Section 6.4:** Explicit `O(log n)`-depth carry-save + Kogge–Stone homomorphic decryption circuit (`prop_wallace_boot`, `decryptionCircuit`), `mkBootFHEScheme`, `bootEvalHop`, and `CircPRMAssumption2`. |
-| `RMCompactHE/Correctness.lean` | 6,165 | **Section 7.1** covers both bounds through ℬ_C (`thm_correctness_paper`), closure on the sampled transcripts and adaptive correctness with raw and converted inputs (`thm_univ_closure_paper`, `UniversalClosure.leveled`), and the sharper fresh tail (`freshEncryptValid_sharp`). |
+| `RMCompactHE/PaperAlgorithm.lean` | 80 | Algorithm 1. Untagged ciphertext serialization and decryption by length. |
+| `RMCompactHE/PaperSize.lean` | 140 | Storage bounds using exact Reed–Muller table dimensions. |
+| `RMCompactHE/PaperTables.lean` | 184 | Propositions 6.3 and 6.4. General table size bounds and the four concrete table shapes. |
+| `RMCompactHE/Trace.lean` | 116 | Theorem 7.2. Wire and intermediate validity, with a proof that forgetting the observations recovers the original distribution. |
+| `RMCompactHE/KeyTranscript.lean` | 120 | Theorem 7.3. The three sampled key transcripts, projection laws, and strategy observations. |
+| `RMCompactHE/Correctness.lean` | 6,226 | **Section 7.1:** Fixed-circuit failure event (`thm_correctness_trace`) and `T_ev`-th moment Minkowski universal table closure and adaptive multi-hop correctness (`thm_univ_closure_observed`). |
 | `RMCompactHE/IndCpa.lean` | 4,150 | **Section 7.1–7.2:** `GL_{n₀}(𝔽₂)` density `c_GL(n₀) > 0.288`, ACPS normal-form `DLPN` reduction, straight-line `CompModel`-preserving IND-CPA hybrid reductions (`thm_ind_cpa`), and non-affinity / Brakerski remark (`rem_brakerski`). |
 | `RMCompactHE/KeyCascade.lean` | 1,489 | **Section 7.2:** Zero-ciphertext restriction to `DPRMLPN`/`SPRMLPN` and input-key recovery from one output column (`prop_key_cascade`). |
-| `RMCompactHE/Security.lean` | 8,417 | **Section 1 & 7.2:** Concrete `GaloisField 2 a` instantiation (`c_ind = 8`), binomial entropy and moment bounds, exact per-level and full encoded evaluation-key bounds, polynomial-dimension (`d₀ ∈ {4, 8}`) and complexity-leveraged regimes (`cor_fhe_cpa`, `cor_fhe_cpa_part_a`, `cor_fhe_cpa_part_b1`, `cor_fhe_cpa_part_b2`), explicit circuit and entry bounds (`cor_fhe_cpa_part_a_error`, `cor_fhe_cpa_part_b2_entry`, `cor_fhe_cpa_part_b2_entry_bigO`, `cor_fhe_cpa_part_b2_entry_negligible`), and Informal Theorems 3 & 4 (`ithm_lhe`, `ithm_fhe`). |
-| `RMCompactHE/Paper.lean` | 55 | Selective correctness and security imports and compile-time checks. |
+| `RMCompactHE/Security.lean` | 8,443 | **Section 1 & 7.2:** Concrete `GaloisField 2 a` instantiation (`c_ind = 8`), binomial entropy and moment bounds, exact per-level and full encoded evaluation-key bounds, polynomial-dimension (`d₀ ∈ {4, 8}`) and complexity-leveraged regimes (`cor_fhe_cpa`, `cor_fhe_cpa_part_a`, `cor_fhe_cpa_part_b1`, `cor_fhe_cpa_part_b2`), explicit circuit and entry bounds (`cor_fhe_cpa_part_a_error`, `cor_fhe_cpa_part_b2_entry`, `cor_fhe_cpa_part_b2_entry_bigO`, `cor_fhe_cpa_part_b2_entry_negligible`), and Informal Theorems 3 & 4 (`ithm_lhe`, `ithm_fhe`). |
+| `RMCompactHE/Paper.lean` | 63 | Selective correctness and security imports and compile-time checks. |
 | `RMCompactHE/Sizes.lean` | 164 | Exact key lengths, decryption depths and the sparse carry-save gate count. |
-| `RMCompactHE/Observed.lean` | 241 | Multi-hop strategies with raw and converted observations, including randomized strategies. |
+| `RMCompactHE/Observed.lean` | 201 | Multi-hop strategies with raw and converted observations, including randomized strategies. |
 | `RMCompactHE/LeveledReuse.lean` | 193 | Joint failure bounds across adaptive leveled calls under one key. |
 | `RMCompactHE/TableGrowth.lean` | 256 | Calibrated random-bit counts and general asymptotic bounds for Propositions 6.3 and 6.4. |
 | `RMCompactHE/Sampling.lean` | 171 | Dyadic instantiation of Corollary 7.6(a), fair-coin laws and decryption by length. |
 | `RMCompactHE/Learning.lean` | 224 | Distribution-free weak learning for the fresh-decryption family in the stated model. |
-| `RMCompactHE/AxiomAudit.lean` | 113 | Compile-time manifest for the full library, including concrete model instantiations. |
+| `RMCompactHE/AxiomAudit.lean` | 138 | Compile-time manifest for the full library, including concrete model instantiations. |

@@ -3269,6 +3269,32 @@ def LeveledKeyGood {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a
     ∀ τ : Fin L, LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand
       (S_lvl τ.castSucc) (S_mid τ) (S_lvl τ.succ) (q.2.1.levels τ)
 
+lemma leveledTranscriptGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
+    {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
+    (spec : EncodingCorrectnessSpec cfg h_maj h' k_maj k_nand δ_mid δ_inv)
+    (hγ₀ : 0 < γ₀)
+    (hmargin : (5 / 32 : ℝ) + freshNoiseRate n₀ ≤ δ_mid - γ₀)
+    (hδ_mid_le : δ_mid ≤ δ_inv) (hδ_inv_lt : δ_inv < 1 / 2)
+    (s_op : TableOp → ℕ)
+    (hs_pos : ∀ op, 1 ≤ s_op op)
+    (hs_k : ∀ op, s_op op ≤ min (spec.k_op op) (2 ^ a))
+    (hs_fl : ∀ op, s_op op ≤ Nat.floor (tableOpDelta δ_mid δ_inv op * ((2 ^ a : ℕ) : ℝ)))
+    {κ : ℕ} (hκ : 1 ≤ κ) :
+    let n : ℕ := 2 ^ a
+    let T_ev : ℕ := 2 ^ (cfg.dStar + 1) - 1
+    let p := ermRate cfg.h_mask cfg.L_sum
+    let errFresh := Real.exp (-(7 / 1152 : ℝ) * Real.sqrt (n₀ : ℝ)) +
+                    Real.exp (-2 * γ₀ ^ 2 * (n : ℝ))
+    let errRef := gateLookupErr n s_op p h_maj h' δ_mid δ_inv .ref
+    let eps_in := (2 : ℝ) ^ (κ : ℝ) * (2 * errFresh + 2 * errRef)
+    let epsOp := univTableErr n T_ev κ spec.N_op s_op p h_maj h' δ_mid δ_inv
+    (leveledKeyGenTranscript hn₀ cfg L).prob
+      (fun q => ¬ LeveledTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
+        (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2) ≤
+      ((3 * L + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) := by
+  exact (thm_univ_closure_paper hn₀ spec hγ₀ hmargin hδ_mid_le hδ_inv_lt
+    s_op hs_pos hs_k hs_fl hκ).leveled (L := L)
+
 lemma leveledKeyGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
     {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
     (spec : EncodingCorrectnessSpec cfg h_maj h' k_maj k_nand δ_mid δ_inv)

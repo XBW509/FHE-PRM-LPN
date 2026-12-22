@@ -23,7 +23,7 @@
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{microtype}
-\usepackage{graphicx,multirow,array,enumitem,pifont,colortbl}
+\usepackage{xcolor,graphicx,multirow,array,enumitem,pifont,colortbl}
 \definecolor{hlyellow}{RGB}{254,250,194}
 \definecolor{hlblue}{RGB}{229,229,255}
 \renewcommand{\topfraction}{0.95}
@@ -76,7 +76,15 @@
 \title{\mytitle}
 \titlerunning{\mytitle}
 \else
-\author{}
+\author{%
+  Binwu Xiang$^{1}$ \quad
+  Sihang Pu$^{1}$ \quad
+  Hongrui Cui$^{1}$ \quad
+  Songyu Wu$^{2}$\\[4pt]
+  {\small $^{1}$School of Cryptology, East China Normal University}\\
+  {\small $^{2}$Institute of Information Engineering, Chinese Academy of Sciences}\\
+  {\footnotesize \texttt{\{bwxiang,sxpu,hrcui\}@sc.ecnu.edu.cn}, \quad \texttt{wusongyu@iie.ac.cn}}%
+}
 \title{\Large\textbf{\mytitle}}
 \date{}
 \fi

@@ -1,3 +1,5 @@
+import RMCompactHE.PaperTables
+import RMCompactHE.PaperAlgorithm
 import RMCompactHE.Sizes
 import RMCompactHE.Observed
 import RMCompactHE.LeveledReuse
@@ -26,6 +28,12 @@ example := @Sizes.actualKeys
 example := @Sizes.linearKeySize
 example := @Sizes.fourDepths
 example := @Sizes.sparse_subtotal
+example := @paper_algorithm_one
+example := @prop_maj_deg_lb_paper
+example := @prop_two_block_tables
+example := @thm_correctness_trace
+example := @thm_univ_closure_observed
+example := @leveledTranscriptGood_prob_not_le
 example := @thm_correctness_paper
 example := @thm_univ_closure_paper
 example := @thm_ind_cpa

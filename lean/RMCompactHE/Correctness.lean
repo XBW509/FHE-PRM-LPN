@@ -16,7 +16,8 @@
     `SchemeFHE` and `SchemeBoot` with raw and converted observations.
   - Corollary 7.6(b)(ii) (`freshEncryptValid_sharp`): the two explicit fresh exponents.
 -/
-import RMCompactHE.WallaceBoot
+import RMCompactHE.Trace
+import RMCompactHE.KeyTranscript
 import Mathlib.Analysis.Complex.ExponentialBounds
 
 noncomputable section
@@ -2278,87 +2279,11 @@ lemma single_lookup_tail_bound {dStar m h_mask L_sum n r_op s : ℕ}
 Trace flags live in Prop and never influence the ciphertext computation. The
 projection lemmas below identify its marginal with Algorithm 2, for every key. -/
 
-private lemma piFin_project {α β : Type} (f : α → β) :
-    ∀ {w : ℕ} (ds : Fin w → FinDist α),
-    (FinDist.piFin ds).map (fun xs j => f (xs j)) =
-      FinDist.piFin (fun j => (ds j).map f)
-  | 0, _ => by
-    ext x
-    rw [← FinDist.prob_eq_pmf, ← FinDist.prob_eq_pmf, FinDist.prob_map]
-    simp only [FinDist.piFin, prob_pure_eq, Subsingleton.elim (α := Fin 0 → β) _ x]
-  | w+1, ds => by
-    simp only [FinDist.piFin, finDist_bind_map, finDist_map_bind]
-    refine congrArg (FinDist.bind _) (funext fun a => ?_)
-    rw [← piFin_project f (fun i : Fin w => ds i.succ), ← finDist_map_comp, ← finDist_map_comp]
-    refine congrArg (fun g => FinDist.map g _) ?_
-    funext xs j
-    cases j using Fin.cases <;> simp
+alias traceGate_fst := traceGate_forget
+alias traceLayers_fst := traceLayers_forget
 
-/-- Return the gate ciphertext and record the validity of both intermediate
-refreshes at a NAND. The two calls use independent coins even for equal inputs. -/
-def traceGate {a n₀ w : ℕ} (cfg : EncodingConfig a n₀) (δ_mid : ℝ)
-    (S_mid : Matrix (Fin (2^a)) (Fin (2^a)) F2) (bs : Fin w → F2)
-    (key : LevelEvk a n₀ cfg) (xs : Fin w → Ct (2^a) (2^a)) :
-    GateOp w → FinDist (Ct (2^a) (2^a) × Prop)
-  | .pass i => (evalXOR cfg key.K_xor (xs i) (zeroCt _ _)).map fun ct => (ct, True)
-  | .xorGate i j => (evalXOR cfg key.K_xor (xs i) (xs j)).map fun ct => (ct, True)
-  | .nandGate i j =>
-    (evalRef cfg key.K_ref (xs i)).bind fun x =>
-    (evalRef cfg key.K_ref (xs j)).bind fun y =>
-    cfg.randNandDist.map fun ρ =>
-      (evalKeySwitchAt key.K_nand (packTwoCtVars x y ρ),
-       ValidCt δ_mid S_mid (bs i) x ∧ ValidCt δ_mid S_mid (bs j) y)
-
-lemma traceGate_fst {a n₀ w : ℕ} (cfg : EncodingConfig a n₀) (δ_mid : ℝ)
-    (S_mid : Matrix (Fin (2^a)) (Fin (2^a)) F2) (bs : Fin w → F2)
-    (key : LevelEvk a n₀ cfg) (xs : Fin w → Ct (2^a) (2^a)) (op : GateOp w) :
-    (traceGate cfg δ_mid S_mid bs key xs op).map Prod.fst = evalGateHom cfg key xs op := by
-  cases op <;> ext x <;> rw [← FinDist.prob_eq_pmf, ← FinDist.prob_eq_pmf] <;>
-    simp only [traceGate, evalGateHom, evalNAND, FinDist.prob, FinDist.expect_map, FinDist.expect_bind]
-
-abbrev LayerTrace (n w : ℕ) := (Fin w → Ct n n) × Prop
-
-/-- Every earlier check succeeded and every current output is valid. -/
-def LayerTrace.Valid {n w : ℕ} (δ : ℝ) (S : Matrix (Fin n) (Fin n) F2)
-    (bs : Fin w → F2) (z : LayerTrace n w) : Prop :=
-  z.2 ∧ ∀ i, ValidCt δ S (bs i) (z.1 i)
-
-def traceStep {a n₀ w w' : ℕ} (cfg : EncodingConfig a n₀) (δ_mid δ_inv : ℝ)
-    (S S_mid : Matrix (Fin (2^a)) (Fin (2^a)) F2) (bs : Fin w → F2)
-    (key : LevelEvk a n₀ cfg) (prev : LayerTrace (2^a) w) (ops : Fin w' → GateOp w) :
-    FinDist (LayerTrace (2^a) w') :=
-  (FinDist.piFin fun j => traceGate cfg δ_mid S_mid bs key prev.1 (ops j)).map fun zs =>
-    ((fun j => (zs j).1), LayerTrace.Valid δ_inv S bs prev ∧ ∀ j, (zs j).2)
-
-def traceLayers {a n₀ μ L : ℕ} (cfg : EncodingConfig a n₀) (δ_mid δ_inv : ℝ)
-    (S : Fin (L+1) → Matrix (Fin (2^a)) (Fin (2^a)) F2)
-    (M : Fin L → Matrix (Fin (2^a)) (Fin (2^a)) F2)
-    (b : Fin μ → F2) (lvls : Fin L → LevelEvk a n₀ cfg)
-    (C : LayeredCircuit μ L) (xs : Fin μ → Ct (2^a) (2^a)) :
-    ∀ i : Fin (L+1), FinDist (LayerTrace (2^a) (C.width i))
-  | ⟨0, _⟩ => FinDist.pure ((fun i => xs (Fin.cast C.width_zero i)), True)
-  | ⟨i+1, hi⟩ =>
-    let τ : Fin L := ⟨i, Nat.lt_succ_iff.mp hi⟩
-    (traceLayers cfg δ_mid δ_inv S M b lvls C xs ⟨i, Nat.lt_of_succ_lt hi⟩).bind fun prev =>
-      traceStep cfg δ_mid δ_inv (S τ.castSucc) (M τ) (C.layerVals b τ.castSucc)
-        (lvls τ) prev (C.gates τ)
-
-theorem traceLayers_fst {a n₀ μ L : ℕ} (cfg : EncodingConfig a n₀) (δ_mid δ_inv : ℝ)
-    (S : Fin (L+1) → Matrix (Fin (2^a)) (Fin (2^a)) F2)
-    (M : Fin L → Matrix (Fin (2^a)) (Fin (2^a)) F2)
-    (b : Fin μ → F2) (lvls : Fin L → LevelEvk a n₀ cfg)
-    (C : LayeredCircuit μ L) (xs : Fin μ → Ct (2^a) (2^a)) (i : Fin (L+1)) :
-    (traceLayers cfg δ_mid δ_inv S M b lvls C xs i).map Prod.fst = evalLayersHom cfg lvls C xs i := by
-  obtain ⟨i, hi⟩ := i
-  induction i with
-  | zero =>
-    ext z
-    rw [← FinDist.prob_eq_pmf, ← FinDist.prob_eq_pmf, FinDist.prob_map]
-    simp only [traceLayers, evalLayersHom, prob_pure_eq]
-  | succ i ih =>
-    rw [traceLayers, evalLayersHom, ← ih, finDist_map_bind, finDist_bind_map]
-    refine congrArg (FinDist.bind _) (funext fun prev => ?_)
-    simp only [traceStep, ← finDist_map_comp, Function.comp_def, piFin_project, traceGate_fst]
+abbrev LayerTrace := TraceLayer
+abbrev LayerTrace.Valid {n w : ℕ} := @traceOK n w
 
 /-- The fixed circuit experiment. We commute independent draws so that fresh
 encryptions precede the independent level keys, and the entry calls precede
@@ -2549,6 +2474,7 @@ theorem thm_correctness_paper {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
               refine FinDist.expect_congr _ fun K_xor _ => ?_
               rw [FinDist.expect_bind]
               simp_rw [FinDist.expect_map, FinDist.expect_const]
+            simp only [evalGateHom]
             rw [← finDist_bind_map, hmarg_xor, FinDist.prob_map]
             simp only [true_and]
             have hzero_v : ValidCt δ_inv S_in 0 (zeroCt n n) := validCt_zeroCt hδ_inv0 S_in
@@ -2576,6 +2502,7 @@ theorem thm_correctness_paper {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
               refine FinDist.expect_congr _ fun K_xor _ => ?_
               rw [FinDist.expect_bind]
               simp_rw [FinDist.expect_map, FinDist.expect_const]
+            simp only [evalGateHom]
             rw [← finDist_bind_map, hmarg_xor, FinDist.prob_map]
             simp only [true_and]
             have hxor_bnd := single_lookup_tail_bound spec.hh_mask hδ_inv0 (hs_fl .xor)
@@ -2887,7 +2814,7 @@ theorem thm_correctness_paper {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
                 fun prev =>
                   (dLvls τ_cur).bind fun evk_cur =>
                     traceStep cfg δ_mid δ_inv (S_lvl τ_cur.castSucc) (S_mid τ_cur)
-                    (C.layerVals b τ_cur.castSucc) evk_cur prev (C.gates τ_cur)) := by
+                    (C.layerVals b τ_cur.castSucc) (C.gates τ_cur) evk_cur prev) := by
             rw [hpiFin_eq_piFintype dLvls]
             simp only [traceLayers]
             -- Using `(piFintype dLvls)` = `(piFintype dLvls).bind fun lvls => (dLvls τ_cur).map (Function.update lvls τ_cur)`:
@@ -2992,11 +2919,11 @@ theorem thm_correctness_paper {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
                 ((traceLayers cfg δ_mid δ_inv S_lvl S_mid b (Function.update lvls τ_cur evk_cur) C cts₀
                   ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩).bind fun prev =>
                   traceStep cfg δ_mid δ_inv (S_lvl τ_cur.castSucc) (S_mid τ_cur)
-                    (C.layerVals b τ_cur.castSucc) (Function.update lvls τ_cur evk_cur τ_cur) prev (C.gates τ_cur)) =
+                    (C.layerVals b τ_cur.castSucc) (C.gates τ_cur) (Function.update lvls τ_cur evk_cur τ_cur) prev) =
                 ((traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀
                   ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩).bind fun prev =>
                   traceStep cfg δ_mid δ_inv (S_lvl τ_cur.castSucc) (S_mid τ_cur)
-                    (C.layerVals b τ_cur.castSucc) evk_cur prev (C.gates τ_cur)) := by
+                    (C.layerVals b τ_cur.castSucc) (C.gates τ_cur) evk_cur prev) := by
               intro evk_cur
               have hprev_eq :
                   traceLayers cfg δ_mid δ_inv S_lvl S_mid b (Function.update lvls τ_cur evk_cur) C cts₀
@@ -3019,7 +2946,7 @@ theorem thm_correctness_paper {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
           have hcond_step : ∀ prev,
               ((dLvls τ_cur).bind fun evk_cur =>
                 traceStep cfg δ_mid δ_inv (S_lvl τ_cur.castSucc) (S_mid τ_cur)
-                    (C.layerVals b τ_cur.castSucc) evk_cur prev (C.gates τ_cur)).prob
+                    (C.layerVals b τ_cur.castSucc) (C.gates τ_cur) evk_cur prev).prob
                 (fun z => ¬ LayerTrace.Valid δ_inv (S_lvl τ_cur.succ) (C.layerVals b τ_cur.succ) z) ≤
               (if ¬ ValidPrev prev then (1 : ℝ) else 0) +
                 3 * (C.width τ_cur.succ : ℝ) * errGateMax := by
@@ -3258,6 +3185,40 @@ theorem thm_correctness_paper {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
           rw [FinDist.expect_add, FinDist.expect_const, expect_ite_eq_prob]
       _ ≤ (μ : ℝ) * errFresh + ((3 * C.size + μ : ℕ) : ℝ) * errGateMax :=
           add_le_add hfresh_all le_rfl
+
+/-- Probability of the full trace event in Theorem 7.2. -/
+def badCircuitProb {a n₀ μ L : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀)
+    (δ_mid δ_inv : ℝ) (C : LayeredCircuit μ L) (b : Fin μ → F2) : ℝ :=
+  (fixedCircuitTrace hn₀ cfg δ_mid δ_inv C b).prob (badCircuitEvent δ_inv C b)
+
+theorem thm_correctness_trace {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
+    {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
+    (spec : EncodingCorrectnessSpec cfg h_maj h' k_maj k_nand δ_mid δ_inv)
+    (hγ₀ : 0 < γ₀)
+    (hmargin : (5 / 32 : ℝ) + freshNoiseRate n₀ ≤ δ_mid - γ₀)
+    (hδ_mid_le : δ_mid ≤ δ_inv) (hδ_inv_lt : δ_inv < 1 / 2)
+    (s_op : TableOp → ℕ)
+    (hs_pos : ∀ op, 1 ≤ s_op op)
+    (hs_k : ∀ op, s_op op ≤ min (spec.k_op op) (2 ^ a))
+    (hs_fl : ∀ op, s_op op ≤ Nat.floor (tableOpDelta δ_mid δ_inv op * ((2 ^ a : ℕ) : ℝ))) :
+    let n : ℕ := 2 ^ a
+    let p := ermRate cfg.h_mask cfg.L_sum
+    let errFresh := Real.exp (-(7 / 1152 : ℝ) * Real.sqrt (n₀ : ℝ)) +
+                    Real.exp (-2 * γ₀ ^ 2 * (n : ℝ))
+    let errGateMax := maxGateLookupErr n s_op p h_maj h' δ_mid δ_inv
+    (∀ b : F2,
+      ((pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
+        (encDist hn₀ pk b).map fun ct₀ => (S_init, ct₀)).prob
+          (fun q => ¬ ValidCt δ_mid q.1 b q.2 ∨ decWithKey q.1 q.2 ≠ b) ≤ errFresh) ∧
+    (∀ {μ L : ℕ} (C : LayeredCircuit μ L) (b : Fin μ → F2),
+      ((leveledKeyGen hn₀ cfg L).bind fun ⟨pk, evk, sk⟩ =>
+        (FinDist.piFin fun i => encDist hn₀ pk (b i)).bind fun freshCts =>
+          (leveledEval cfg evk C freshCts).map fun ct_C => (sk, ct_C)).prob
+            (fun q => decWithKey q.1.2 q.2 ≠ C.eval b) ≤
+        badCircuitProb hn₀ cfg δ_mid δ_inv C b ∧
+      badCircuitProb hn₀ cfg δ_mid δ_inv C b ≤
+        (μ : ℝ) * errFresh + ((3 * C.size + μ : ℕ) : ℝ) * errGateMax) :=
+  thm_correctness_paper hn₀ spec hγ₀ hmargin hδ_mid_le hδ_inv_lt s_op hs_pos hs_k hs_fl
 
 /-- The original direct output-error estimate follows by transitivity through ℬ_C. -/
 theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
@@ -4665,12 +4626,12 @@ lemma evalLayersHom_of_closed {a n₀ μ L : ℕ} (cfg : EncodingConfig a n₀)
 
 /-- Adaptive multi-hop evaluation tree (`Theorem 7.3`, `security.tex`), maintaining
 `m` evaluated ciphertexts in context and budgeted for `μ` honest fresh input conversions,
-`t` circuit hops, and cumulative circuit size `S_tot = ∑_{r=1}^t |C_r|`. Because each continuation
+`t` circuit hops, and cumulative circuit size at most `S_tot`. Because each continuation
 `next : CTEval → AdaptiveMultiHop ...` is an arbitrary function of the concrete ciphertexts
 generated so far, every circuit `C_r`, its wire inputs, and every fresh plaintext bit `b` may
 depend adaptively on `(pk, evk)` and all previous ciphertexts. -/
 inductive AdaptiveMultiHop (CTEval : Type) : ℕ → ℕ → ℕ → ℕ → Type
-  | done {m : ℕ} : AdaptiveMultiHop CTEval m 0 0 0
+  | done {m μ t S_tot : ℕ} : AdaptiveMultiHop CTEval m μ t S_tot
   | encStep {m μ t S_tot : ℕ}
       (b : F2)
       (next : CTEval → AdaptiveMultiHop CTEval (m + 1) μ t S_tot) :
@@ -4706,10 +4667,9 @@ def execAdaptiveMultiHop {CTEval : Type}
 
 /-- An honest input commits to one conversion. The strategy sees the raw ciphertext
 and its conversion and can use both to choose every subsequent action. Only the
-converted ciphertext becomes a circuit input. Unused input and gate budget may
-remain at a leaf. The number of hops is fixed. -/
+converted ciphertext becomes a circuit input. All three budgets are upper bounds. A strategy may stop early. -/
 inductive ObservedMultiHop (Raw CT : Type) : ℕ → ℕ → ℕ → ℕ → Type
-  | done {m μ S : ℕ} : ObservedMultiHop Raw CT m μ 0 S
+  | done {m μ t S : ℕ} : ObservedMultiHop Raw CT m μ t S
   | encStep {m μ t S : ℕ} (b : F2)
       (next : Raw → CT → ObservedMultiHop Raw CT (m+1) μ t S) :
       ObservedMultiHop Raw CT m (μ+1) t S
@@ -4789,13 +4749,13 @@ private lemma adaptiveMultiHop_of_stepBounds {Raw CTEval : Type}
         (μ : ℝ) * B_in + A_gate * (S_tot : ℝ) + (t : ℝ) * B_hop := by
   intro m μ t S_tot prog
   induction prog with
-  | @done m μ S =>
+  | @done m μ t S =>
       intro ctxCt ctxBit hctx
       simp only [execObservedMultiHop]
       rw [prob_pure_eq]
       have hok : decide (∀ i : Fin m, dec (ctxCt i) = ctxBit i) = true :=
         decide_eq_true (fun i => hValDec (ctxBit i) (ctxCt i) (hctx i))
-      simp only [hok, Bool.true_eq_false, if_false, Nat.cast_zero, zero_mul, add_zero]
+      simp only [hok, Bool.true_eq_false, if_false]
       positivity
   | @encStep m μ t S_tot b next ih =>
       intro ctxCt ctxBit hctx
@@ -4900,39 +4860,13 @@ abbrev CyclicTranscript {a n₀ : ℕ} (cfg : EncodingConfig a n₀) :=
   (PubKey n₀ n × CyclicFHEEvk a n₀ cfg × FullSecKey n₀ n) ×
     Matrix (Fin n) (Fin n) F2 × Matrix (Fin n) (Fin n) F2 × Matrix (Fin n) (Fin n) F2
 
-def cyclicTranscript {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) :
+abbrev cyclicTranscript {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) :
     FinDist (CyclicTranscript cfg) :=
-  (pkKeyGenDist n₀ (2 ^ a) hn₀).bind fun ⟨pk, S_init⟩ =>
-    (FinDist.unifType (Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)).bind fun S₁ =>
-      (FinDist.unifType (Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)).bind fun S₂ =>
-        (FinDist.unifType (Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)).bind fun S_mid₁ =>
-          (FinDist.unifType (Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)).bind fun S_mid₂ =>
-            (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-              S₁ (cfg.F_in S_init)).bind fun K_in =>
-              (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                S₂ (cfg.F_xor S₁)).bind fun K_xor₁ =>
-              (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                S_mid₁ (cfg.F_ref S₁)).bind fun K_ref₁ =>
-              (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                S₂ (cfg.F_nand S_mid₁)).bind fun K_nand₁ =>
-              (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                S₁ (cfg.F_xor S₂)).bind fun K_xor₂ =>
-              (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                S_mid₂ (cfg.F_ref S₂)).bind fun K_ref₂ =>
-              (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                S₁ (cfg.F_nand S_mid₂)).map fun K_nand₂ =>
-                ((pk,
-                 { K_in := K_in
-                   evk₁ := { K_xor := K_xor₁, K_ref := K_ref₁, K_nand := K_nand₁ }
-                   evk₂ := { K_xor := K_xor₂, K_ref := K_ref₂, K_nand := K_nand₂ } },
-                 (S_init, S₁)), S₂, S_mid₁, S_mid₂)
+  cyclicFHEKeyGenTranscript hn₀ cfg
 
 theorem cyclicTranscript_fst {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) :
-    (cyclicTranscript hn₀ cfg).map Prod.fst = cyclicFHEKeyGen hn₀ cfg := by
-  ext q
-  rw [← FinDist.prob_eq_pmf, ← FinDist.prob_eq_pmf]
-  unfold FinDist.prob cyclicTranscript cyclicFHEKeyGen
-  simp only [FinDist.expect_map, FinDist.expect_bind]
+    (cyclicTranscript hn₀ cfg).map Prod.fst = cyclicFHEKeyGen hn₀ cfg :=
+  cyclicFHEKeyGenTranscript_forget hn₀ cfg
 
 /-- Key generation with the sampled internal matrices retained alongside the returned tuple. -/
 abbrev BootTranscript {a n₀ : ℕ} (cfg : EncodingConfig a n₀) :=
@@ -4940,34 +4874,13 @@ abbrev BootTranscript {a n₀ : ℕ} (cfg : EncodingConfig a n₀) :=
   (PubKey n₀ n × BootFHEEvk a n₀ cfg × FullSecKey n₀ n) ×
     (Fin (bootDepth a + 1 + 1) → Matrix (Fin n) (Fin n) F2) × (Fin (bootDepth a + 1) → Matrix (Fin n) (Fin n) F2)
 
-def bootTranscript {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) :
+abbrev bootTranscript {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) :
     FinDist (BootTranscript cfg) :=
-  let L_tot := bootDepth a + 1
-  (pkKeyGenDist n₀ (2 ^ a) hn₀).bind fun ⟨pk, S_init⟩ =>
-    (FinDist.unifType (Fin (L_tot + 1) → Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)).bind fun S_lvl =>
-      (FinDist.unifType (Fin L_tot → Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)).bind fun S_mid =>
-        (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-          (S_lvl 0) (cfg.F_in S_init)).bind fun K_in =>
-          (FinDist.piFin fun τ : Fin L_tot =>
-            (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-              (S_lvl τ.succ) (cfg.F_xor (S_lvl τ.castSucc))).bind fun K_xor =>
-              (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                (S_mid τ) (cfg.F_ref (S_lvl τ.castSucc))).bind fun K_ref =>
-                (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                  (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
-                  ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).bind
-            fun lvls =>
-              (sampleBootKey cfg (S_lvl 0) (S_lvl (Fin.last L_tot))).map fun bk =>
-                ((pk,
-                 { K_in := K_in, levels := lvls, bk := bk },
-                 (S_init, S_lvl ⟨bootDepth a, by dsimp [L_tot]; omega⟩)), S_lvl, S_mid)
+  bootFHEKeyGenTranscript hn₀ cfg
 
 theorem bootTranscript_fst {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) :
-    (bootTranscript hn₀ cfg).map Prod.fst = bootFHEKeyGen hn₀ cfg := by
-  ext q
-  rw [← FinDist.prob_eq_pmf, ← FinDist.prob_eq_pmf]
-  unfold FinDist.prob bootTranscript bootFHEKeyGen
-  simp only [FinDist.expect_map, FinDist.expect_bind]
+    (bootTranscript hn₀ cfg).map Prod.fst = bootFHEKeyGen hn₀ cfg :=
+  bootFHEKeyGenTranscript_forget hn₀ cfg
 
 /-- Key generation with the sampled internal matrices retained alongside the returned tuple. -/
 abbrev LeveledTranscript {a n₀ : ℕ} (cfg : EncodingConfig a n₀) (L : ℕ) :=
@@ -4975,56 +4888,44 @@ abbrev LeveledTranscript {a n₀ : ℕ} (cfg : EncodingConfig a n₀) (L : ℕ) 
   (PubKey n₀ n × FullLeveledEvk a n₀ cfg L × FullSecKey n₀ n) ×
     (Fin (L+1) → Matrix (Fin n) (Fin n) F2) × (Fin L → Matrix (Fin n) (Fin n) F2)
 
-def leveledTranscript {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) (L : ℕ) :
+abbrev leveledTranscript {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) (L : ℕ) :
     FinDist (LeveledTranscript cfg L) :=
-  (pkKeyGenDist n₀ (2 ^ a) hn₀).bind fun ⟨pk, S_init⟩ =>
-    (FinDist.unifType (Fin (L + 1) → Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)).bind fun S_lvl =>
-      (FinDist.unifType (Fin L → Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)).bind fun S_mid =>
-        (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-          (S_lvl 0) (cfg.F_in S_init)).bind fun K_in =>
-          (FinDist.piFin fun τ : Fin L =>
-            (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-              (S_lvl τ.succ) (cfg.F_xor (S_lvl τ.castSucc))).bind fun K_xor =>
-              (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                (S_mid τ) (cfg.F_ref (S_lvl τ.castSucc))).bind fun K_ref =>
-                (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                  (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
-                  ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).map
-            fun lvls =>
-              ((pk, { K_in := K_in, levels := lvls }, (S_init, S_lvl (Fin.last L))), S_lvl, S_mid)
+  leveledKeyGenTranscript hn₀ cfg L
 
 theorem leveledTranscript_fst {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀) (L : ℕ) :
-    (leveledTranscript hn₀ cfg L).map Prod.fst = leveledKeyGen hn₀ cfg L := by
-  ext q
-  rw [← FinDist.prob_eq_pmf, ← FinDist.prob_eq_pmf]
-  unfold FinDist.prob leveledTranscript leveledKeyGen
-  simp only [FinDist.expect_map, FinDist.expect_bind]
+    (leveledTranscript hn₀ cfg L).map Prod.fst = leveledKeyGen hn₀ cfg L :=
+  leveledKeyGenTranscript_forget hn₀ cfg L
 
 /-- The event is tested against the matrices in this draw of key generation. -/
 def CyclicTranscriptGood {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀)
-    (δ_mid δ_inv eps_in epsRef epsXor epsNand : ℝ) (g : CyclicTranscript cfg) : Prop :=
-  let (q, S₂, S_mid₁, S_mid₂) := g
-  FreshInClosed cfg hn₀ δ_mid eps_in q.1 q.2.2.2 q.2.1.K_in ∧
-  LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand q.2.2.2 S_mid₁ S₂ q.2.1.evk₁ ∧
-  LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand S₂ S_mid₂ q.2.2.2 q.2.1.evk₂
+    (δ_mid δ_inv eps_in epsRef epsXor epsNand : ℝ)
+    (q : PubKey n₀ (2 ^ a) × CyclicFHEEvk a n₀ cfg × FullSecKey n₀ (2 ^ a))
+    (S₂ S_mid₁ S_mid₂ : InternalMatrix a) : Prop :=
+    FreshInClosed cfg hn₀ δ_mid eps_in q.1 q.2.2.2 q.2.1.K_in ∧
+    LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand q.2.2.2 S_mid₁ S₂ q.2.1.evk₁ ∧
+    LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand S₂ S_mid₂ q.2.2.2 q.2.1.evk₂
 
 def BootTranscriptGood {a n₀ : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀)
-    (δ_mid δ_inv eps_in epsRef epsXor epsNand : ℝ) (g : BootTranscript cfg) : Prop :=
-  let L_tot := bootDepth a + 1
-  let (q, S_lvl, S_mid) := g
-  q.2.2.2 = S_lvl ⟨bootDepth a, Nat.lt_succ_of_le (Nat.le_succ _)⟩ ∧
-  FreshInClosed cfg hn₀ δ_mid eps_in q.1 (S_lvl 0) q.2.1.K_in ∧
-  (∀ τ : Fin L_tot, LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand
-    (S_lvl τ.castSucc) (S_mid τ) (S_lvl τ.succ) (q.2.1.levels τ)) ∧
-  BootKeyValid δ_mid (S_lvl 0) (S_lvl (Fin.last L_tot)) q.2.1.bk
+    (δ_mid δ_inv eps_in epsRef epsXor epsNand : ℝ)
+    (q : PubKey n₀ (2 ^ a) × BootFHEEvk a n₀ cfg × FullSecKey n₀ (2 ^ a))
+    (S_lvl : Fin (bootDepth a + 1 + 1) → InternalMatrix a)
+    (S_mid : Fin (bootDepth a + 1) → InternalMatrix a) : Prop :=
+    let L_tot := bootDepth a + 1
+    q.2.2.2 = S_lvl ⟨bootDepth a, Nat.lt_succ_of_le (Nat.le_succ _)⟩ ∧
+    FreshInClosed cfg hn₀ δ_mid eps_in q.1 (S_lvl 0) q.2.1.K_in ∧
+    (∀ τ : Fin L_tot, LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand
+      (S_lvl τ.castSucc) (S_mid τ) (S_lvl τ.succ) (q.2.1.levels τ)) ∧
+    BootKeyValid δ_mid (S_lvl 0) (S_lvl (Fin.last L_tot)) q.2.1.bk
 
 def LeveledTranscriptGood {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀)
-    (δ_mid δ_inv eps_in epsRef epsXor epsNand : ℝ) (g : LeveledTranscript cfg L) : Prop :=
-  let (q, S_lvl, S_mid) := g
-  q.2.2.2 = S_lvl (Fin.last L) ∧
-  FreshInClosed cfg hn₀ δ_mid eps_in q.1 (S_lvl 0) q.2.1.K_in ∧
-  ∀ τ : Fin L, LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand
-    (S_lvl τ.castSucc) (S_mid τ) (S_lvl τ.succ) (q.2.1.levels τ)
+    (δ_mid δ_inv eps_in epsRef epsXor epsNand : ℝ)
+    (q : PubKey n₀ (2 ^ a) × FullLeveledEvk a n₀ cfg L × FullSecKey n₀ (2 ^ a))
+    (S_lvl : Fin (L + 1) → InternalMatrix a)
+    (S_mid : Fin L → InternalMatrix a) : Prop :=
+    q.2.2.2 = S_lvl (Fin.last L) ∧
+    FreshInClosed cfg hn₀ δ_mid eps_in q.1 (S_lvl 0) q.2.1.K_in ∧
+    ∀ τ : Fin L, LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand
+      (S_lvl τ.castSucc) (S_mid τ) (S_lvl τ.succ) (q.2.1.levels τ)
 
 private lemma prob_not_project_of_transcript {α β : Type} {d : FinDist (α × β)}
     {d' : FinDist α} (proj : d.map Prod.fst = d') {P : α → Prop} {Q : α × β → Prop}
@@ -5036,7 +4937,7 @@ private lemma prob_not_project_of_transcript {α β : Type} {d : FinDist (α × 
 private lemma cyclicGood_of_transcript {a n₀ : ℕ} {hn₀ : 1 ≤ n₀} {cfg : EncodingConfig a n₀}
     {δ_mid δ_inv eps_in epsRef epsXor epsNand e : ℝ}
     (h : (cyclicTranscript hn₀ cfg).prob
-      (fun g => ¬ CyclicTranscriptGood hn₀ cfg δ_mid δ_inv eps_in epsRef epsXor epsNand g) ≤ e) :
+      (fun g => ¬ CyclicTranscriptGood hn₀ cfg δ_mid δ_inv eps_in epsRef epsXor epsNand g.1 g.2.1 g.2.2.1 g.2.2.2) ≤ e) :
     (cyclicFHEKeyGen hn₀ cfg).prob
       (fun q => ¬ CyclicKeyGood hn₀ cfg δ_mid δ_inv eps_in epsRef epsXor epsNand q) ≤ e :=
   prob_not_project_of_transcript (cyclicTranscript_fst hn₀ cfg) h fun g hg => ⟨g.2.1, g.2.2.1, g.2.2.2, hg⟩
@@ -5044,7 +4945,7 @@ private lemma cyclicGood_of_transcript {a n₀ : ℕ} {hn₀ : 1 ≤ n₀} {cfg 
 private lemma bootGood_of_transcript {a n₀ : ℕ} {hn₀ : 1 ≤ n₀} {cfg : EncodingConfig a n₀}
     {δ_mid δ_inv eps_in epsRef epsXor epsNand e : ℝ}
     (h : (bootTranscript hn₀ cfg).prob
-      (fun g => ¬ BootTranscriptGood hn₀ cfg δ_mid δ_inv eps_in epsRef epsXor epsNand g) ≤ e) :
+      (fun g => ¬ BootTranscriptGood hn₀ cfg δ_mid δ_inv eps_in epsRef epsXor epsNand g.1 g.2.1 g.2.2) ≤ e) :
     (bootFHEKeyGen hn₀ cfg).prob
       (fun q => ¬ BootKeyGood hn₀ cfg δ_mid δ_inv eps_in epsRef epsXor epsNand q) ≤ e :=
   prob_not_project_of_transcript (bootTranscript_fst hn₀ cfg) h fun g hg => ⟨g.2.1, g.2.2, hg⟩
@@ -5097,7 +4998,7 @@ def UniversalClosure {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
     -- (3) `SchemeFHE` transcript event + adaptive multi-hop correctness:
     ((cyclicTranscript hn₀ cfg).prob
       (fun q => ¬ CyclicTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
-        (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+        (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2.1 q.2.2.2) ≤
       (6 + 1 : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) ∧
      ∀ {μ t C_tot : ℕ}
        (strategy : PubKey n₀ n → CyclicFHEEvk a n₀ cfg →
@@ -5114,7 +5015,7 @@ def UniversalClosure {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
     (∀ (ha : 1 ≤ a) (_hp_le : p ≤ δ_mid),
       (bootTranscript hn₀ cfg).prob
         (fun q => ¬ BootTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
-          (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+          (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2) ≤
         ((3 * (bootDepth a + 1) + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) +
           (((n * n : ℕ) : ℝ)) * Real.exp (-2 * (δ_mid - p) ^ 2 * (n : ℝ)) ∧
       ∀ {μ t C_tot : ℕ}
@@ -5144,7 +5045,7 @@ theorem UniversalClosure.leveled {a n₀ L : ℕ} {hn₀ : 1 ≤ n₀}
     let epsOp := univTableErr n T_ev κ spec.N_op s_op p h_maj h' δ_mid δ_inv
     (leveledTranscript hn₀ cfg L).prob
       (fun q => ¬ LeveledTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
-        (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+        (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2) ≤
       ((3 * L + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) := by
   dsimp only
   let n : ℕ := 2 ^ a
@@ -5183,7 +5084,7 @@ theorem UniversalClosure.leveled {a n₀ L : ℕ} {hn₀ : 1 ≤ n₀}
           hnot ⟨hRef, hXor, hNand⟩).trans (h1 S_mid S_out).2.2
       · linarith [(h1 S_in S_mid).1]
     · linarith [(h1 S_in S_out).2.1]
-  unfold leveledTranscript
+  unfold leveledTranscript leveledKeyGenTranscript
   have hreord :
       ((pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
         (FinDist.unifType (Fin (L + 1) → Matrix (Fin n) (Fin n) F2)).bind fun S_lvl =>
@@ -5324,10 +5225,10 @@ theorem thm_univ_closure_of_fresh {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
   have hCycGood :
       (cyclicTranscript hn₀ cfg).prob
         (fun q => ¬ CyclicTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
-          (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+          (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2.1 q.2.2.2) ≤
       (6 + 1 : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) := by
     -- Reorder `S₁, S₂, S_mid₁, S_mid₂` outside `(pk, S_init)` in `cyclicTranscript`:
-    unfold cyclicTranscript
+    unfold cyclicTranscript cyclicFHEKeyGenTranscript
     have hreord :
         ((pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
           (FinDist.unifType (Matrix (Fin n) (Fin n) F2)).bind fun S₁ =>
@@ -5445,12 +5346,12 @@ theorem thm_univ_closure_of_fresh {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
       ∀ (_ha : 1 ≤ a) (hp_le : p ≤ δ_mid),
         (bootTranscript hn₀ cfg).prob
           (fun q => ¬ BootTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
-            (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+            (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2) ≤
         ((3 * (bootDepth a + 1) + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) +
           (((n * n : ℕ) : ℝ)) * Real.exp (-2 * (δ_mid - p) ^ 2 * (n : ℝ)) := by
     intro _ha hp_le
     let L_tot := bootDepth a + 1
-    unfold bootTranscript
+    unfold bootTranscript bootFHEKeyGenTranscript
     have hreord :
         ((pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
           (FinDist.unifType (Fin (L_tot + 1) → Matrix (Fin n) (Fin n) F2)).bind fun S_lvl =>
@@ -6018,7 +5919,7 @@ theorem thm_univ_closure_of_fresh {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
             dsimp [bootExecErr]; ring
 
 /-- Theorem 7.3, with the explicit fresh bound of Theorem 7.2. The two adaptive
-experiments in `UniversalClosure` use fixed hop counts and upper bounds on inputs
+experiments in `UniversalClosure` use upper bounds on hops, inputs
 and cumulative size. Apply `UniversalClosure.leveled` for the (3L + 1) setup bound. -/
 theorem thm_univ_closure_paper {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
     {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
@@ -6161,5 +6062,165 @@ theorem thm_univ_closure {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
     intro μ t S strategy
     simpa only [exec_ignoreRaw] using
       hExec (μ := μ) (t := t) (C_tot := S) (fun pk evk => (strategy pk evk).ignoreRaw)
+
+/-- Execute a strategy on the specified observations. Fresh ciphertexts and
+their conversions are coupled by a single sample of the encryption coins. -/
+def execReuseView {Fresh CT : Type} (v : ReuseView Fresh CT)
+    (enc : F2 → FinDist Fresh) (conv : Fresh → FinDist CT)
+    (evalH : ∀ {arity L : ℕ}, LayeredCircuit arity L → (Fin arity → CT) → FinDist CT)
+    (dec : CT → F2) {μ t S : ℕ} (prog : AdaptiveMultiHop v.Seen 0 μ t S) : FinDist Bool :=
+  execAdaptiveMultiHop
+    (fun b => (enc b).bind fun f => (conv f).map (v.fresh f))
+    (fun C xs => (evalH C (fun i => v.input (xs i))).map v.hop)
+    (fun x => dec (v.input x)) Fin.elim0 Fin.elim0 prog
+
+/-- A view uses only the raw/converted pair or the current hop output. -/
+def ReuseView.observe {Raw CT : Type} (v : ReuseView Raw CT) :
+    ∀ {m μ t S}, AdaptiveMultiHop v.Seen m μ t S → ObservedMultiHop Raw CT m μ t S
+  | _, _, _, _, .done => .done
+  | _, _, _, _, .encStep b next => .encStep b (fun f c => v.observe (next (v.fresh f c)))
+  | _, _, _, _, .hopStep C hs sel next => .hopStep C hs sel (fun c => v.observe (next (v.hop c)))
+
+private lemma execReuseView_eq {Raw CT : Type} (v : ReuseView Raw CT)
+    (enc : F2 → FinDist Raw) (conv : Raw → FinDist CT)
+    (evalH : ∀ {arity L : ℕ}, LayeredCircuit arity L → (Fin arity → CT) → FinDist CT)
+    (dec : CT → F2) {μ t S : ℕ} (prog : AdaptiveMultiHop v.Seen 0 μ t S) :
+    execReuseView v enc conv (@evalH) dec prog =
+      execObservedMultiHop enc conv (@evalH) dec Fin.elim0 Fin.elim0 (v.observe prog) := by
+  have aux {m μ t S : ℕ} (p : AdaptiveMultiHop v.Seen m μ t S)
+      (xs : Fin m → v.Seen) (bits : Fin m → F2) :
+      execAdaptiveMultiHop
+        (fun b => (enc b).bind fun f => (conv f).map (v.fresh f))
+        (fun C ys => (evalH C (fun i => v.input (ys i))).map v.hop)
+        (fun x => dec (v.input x)) xs bits p =
+      execObservedMultiHop enc conv (@evalH) dec (fun i => v.input (xs i)) bits (v.observe p) := by
+    have snoc {k : ℕ} (ys : Fin k → v.Seen) (x : v.Seen) :
+        (fun i => v.input ((Fin.snoc ys x : Fin (k+1) → v.Seen) i)) = Fin.snoc (fun j => v.input (ys j)) (v.input x) := by
+      funext i
+      cases i using Fin.lastCases <;> simp
+    induction p with
+    | done => rfl
+    | encStep b next ih =>
+      simp only [ReuseView.observe, execObservedMultiHop, execAdaptiveMultiHop,
+        observeInput, finDist_bind_assoc, finDist_map_bind, ih, snoc, v.input_fresh]
+    | hopStep C hs sel next ih =>
+      simp only [ReuseView.observe, execObservedMultiHop, execAdaptiveMultiHop,
+        finDist_map_bind, ih, snoc, v.input_hop]
+  simpa only [execReuseView, show (fun i : Fin 0 => v.input (Fin.elim0 i)) = Fin.elim0 from
+    funext fun i => Fin.elim0 i] using aux prog Fin.elim0 Fin.elim0
+
+/-- Theorem 7.3 for an arbitrary admissible observation of the committed conversion. -/
+
+theorem thm_univ_closure_observed {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
+    (view : ReuseView (Ct n₀ (2^a)) (Ct (2^a) (2^a)))
+    {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
+    (spec : EncodingCorrectnessSpec cfg h_maj h' k_maj k_nand δ_mid δ_inv)
+    (hγ₀ : 0 < γ₀)
+    (hmargin : (5 / 32 : ℝ) + freshNoiseRate n₀ ≤ δ_mid - γ₀)
+    (hδ_mid_le : δ_mid ≤ δ_inv) (hδ_inv_lt : δ_inv < 1 / 2)
+    (s_op : TableOp → ℕ)
+    (hs_pos : ∀ op, 1 ≤ s_op op)
+    (hs_k : ∀ op, s_op op ≤ min (spec.k_op op) (2 ^ a))
+    (hs_fl : ∀ op, s_op op ≤ Nat.floor (tableOpDelta δ_mid δ_inv op * ((2 ^ a : ℕ) : ℝ)))
+    {κ : ℕ} (_hκ : 1 ≤ κ) :
+    let n : ℕ := 2 ^ a
+    let T_ev : ℕ := 2 ^ (cfg.dStar + 1) - 1
+    let p := ermRate cfg.h_mask cfg.L_sum
+    let errFresh := Real.exp (-(7 / 1152 : ℝ) * Real.sqrt (n₀ : ℝ)) +
+                    Real.exp (-2 * γ₀ ^ 2 * (n : ℝ))
+    let errRef := gateLookupErr n s_op p h_maj h' δ_mid δ_inv .ref
+    let eps_in := (2 : ℝ) ^ (κ : ℝ) * (2 * errFresh + 2 * errRef)
+    let epsOp := univTableErr n T_ev κ spec.N_op s_op p h_maj h' δ_mid δ_inv
+    let maxUniv := maxUnivTableErr n T_ev κ spec.N_op s_op p h_maj h' δ_mid δ_inv
+    (cyclicFHEKeyGenTranscript hn₀ cfg).prob
+      (fun q => ¬ CyclicTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
+        (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2.1 q.2.2.2) ≤
+      (6 + 1 : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) ∧
+    (∀ (_ha : 1 ≤ a) (_hp_le : p ≤ δ_mid),
+      (bootFHEKeyGenTranscript hn₀ cfg).prob
+        (fun q => ¬ BootTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
+          (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2) ≤
+        ((3 * (bootDepth a + 1) + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) +
+          (((n * n : ℕ) : ℝ)) * Real.exp (-2 * (δ_mid - p) ^ 2 * (n : ℝ))) ∧
+    -- (1) Item 1: Typed internal table closure + composite EvalNAND bound:
+    (∀ S_in S_out : Matrix (Fin n) (Fin n) F2,
+      (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
+        S_out (cfg.F_ref S_in)).prob
+        (fun K_ref => ¬ RefTableClosed cfg δ_inv δ_mid (epsOp .ref) S_in S_out K_ref) ≤
+        (2 : ℝ) ^ (-(κ : ℝ)) ∧
+      (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
+        S_out (cfg.F_xor S_in)).prob
+        (fun K_xor => ¬ XorTableClosed cfg δ_inv (epsOp .xor) S_in S_out K_xor) ≤
+        (2 : ℝ) ^ (-(κ : ℝ)) ∧
+      (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
+        S_out (cfg.F_nand S_in)).prob
+        (fun K_nand => ¬ NandTableClosed cfg δ_mid δ_inv (epsOp .nand) S_in S_out K_nand) ≤
+        (2 : ℝ) ^ (-(κ : ℝ))) ∧
+    (∀ (S_in S_mid S_out : Matrix (Fin n) (Fin n) F2)
+       (K_ref : KeySwitchKey (cfg.h_mask * cfg.dStar) (n + n + cfg.r_maj) n)
+       (K_nand : KeySwitchKey (cfg.h_mask * cfg.dStar) ((n + n) + (n + n) + cfg.r_nand) n),
+      RefTableClosed cfg δ_inv δ_mid (epsOp .ref) S_in S_mid K_ref →
+      NandTableClosed cfg δ_mid δ_inv (epsOp .nand) S_mid S_out K_nand →
+      ∀ (b₀ b₁ : F2) (ct₀ ct₁ : Ct n n),
+        ValidCt δ_inv S_in b₀ ct₀ → ValidCt δ_inv S_in b₁ ct₁ →
+        (evalNAND cfg K_ref K_nand ct₀ ct₁).prob
+          (fun ct' => ¬ ValidCt δ_inv S_out (1 + b₀ * b₁) ct') ≤
+          2 * epsOp .ref + epsOp .nand) ∧
+    -- (2) Item 2: Honest fresh-input conversion bound:
+    (∀ S_star : Matrix (Fin n) (Fin n) F2,
+      ((pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
+        (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
+          S_star (cfg.F_in S_init)).map fun K_in => (pk, K_in)).prob
+        (fun q => ¬ FreshInClosed cfg hn₀ δ_mid eps_in q.1 S_star q.2) ≤
+        (2 : ℝ) ^ (-(κ : ℝ))) ∧
+    -- (3) `SchemeFHE` transcript event + adaptive multi-hop correctness:
+    ((cyclicFHEKeyGen hn₀ cfg).prob
+      (fun q => ¬ CyclicKeyGood hn₀ cfg δ_mid δ_inv eps_in
+        (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+      (6 + 1 : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) ∧
+     ∀ {μ t C_tot : ℕ}
+       (strategy : PubKey n₀ n → CyclicFHEEvk a n₀ cfg →
+         AdaptiveMultiHop view.Seen 0 μ t C_tot),
+       ((cyclicFHEKeyGen hn₀ cfg).bind fun ⟨pk, evk, sk⟩ =>
+         execReuseView view
+           (encDist hn₀ pk) (evalRef cfg evk.K_in)
+           (fun C inCts => cyclicEvalHop cfg evk C inCts)
+           (decWithKey sk.2)
+           (strategy pk evk)).prob (fun ok => ok = false) ≤
+         (6 + 1 : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) + (μ : ℝ) * eps_in +
+           ((4 * C_tot + t : ℕ) : ℝ) * maxUniv) ∧
+    -- (4) `SchemeBoot` transcript event + adaptive multi-hop correctness:
+    (∀ (ha : 1 ≤ a) (_hp_le : p ≤ δ_mid),
+      (bootFHEKeyGen hn₀ cfg).prob
+        (fun q => ¬ BootKeyGood hn₀ cfg δ_mid δ_inv eps_in
+          (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+        ((3 * (bootDepth a + 1) + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) +
+          (((n * n : ℕ) : ℝ)) * Real.exp (-2 * (δ_mid - p) ^ 2 * (n : ℝ)) ∧
+      ∀ {μ t C_tot : ℕ}
+        (strategy : PubKey n₀ n → BootFHEEvk a n₀ cfg →
+          AdaptiveMultiHop view.Seen 0 μ t C_tot),
+        ((bootFHEKeyGen hn₀ cfg).bind fun ⟨pk, evk, sk⟩ =>
+          execReuseView view
+            (encDist hn₀ pk) (bootInConvert cfg evk)
+            (fun C inCts => bootEvalHop ha cfg evk C inCts)
+            (decWithKey sk.2)
+            (strategy pk evk)).prob (fun ok => ok = false) ≤
+          ((3 * (bootDepth a + 1) + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) +
+            (((n * n : ℕ) : ℝ)) * Real.exp (-2 * (δ_mid - p) ^ 2 * (n : ℝ)) +
+            (μ : ℝ) * eps_in +
+            ((3 * (maxDecCircuitSize a ha + 1) * C_tot + μ * bootDepth a : ℕ) : ℝ) * maxUniv) := by
+  obtain ⟨hOp, hNand, hFresh, ⟨hCyc, hCycExec⟩, hBoot⟩ :=
+    thm_univ_closure_paper hn₀ spec hγ₀ hmargin hδ_mid_le hδ_inv_lt s_op hs_pos hs_k hs_fl _hκ
+  refine ⟨hCyc, fun ha hp => (hBoot ha hp).1, hOp, hNand, hFresh,
+    ⟨cyclicGood_of_transcript hCyc, ?_⟩, ?_⟩
+  · intro μ t S strategy
+    simp only [execReuseView_eq]
+    exact hCycExec (fun pk evk => view.observe (strategy pk evk))
+  · intro ha hp
+    obtain ⟨hGood, hExec⟩ := hBoot ha hp
+    refine ⟨bootGood_of_transcript hGood, ?_⟩
+    intro μ t S strategy
+    simp only [execReuseView_eq]
+    exact hExec (fun pk evk => view.observe (strategy pk evk))
 
 end RMCompactHE

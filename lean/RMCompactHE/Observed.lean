@@ -25,51 +25,19 @@ private lemma interchange {X : Type} (d : FinDist K) (w : K → ℝ)
   refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
   ring
 
--- Fill unused input slots at the very end. A failure already recorded on a
--- prefix remains a failure when more converted inputs are appended.
-private def fill (CT : Type) (m : ℕ) : ∀ μ, AdaptiveMultiHop CT m μ 0 0
-  | 0 => .done
-  | μ + 1 => .encStep 0 (fun _ => fill CT (m + 1) μ)
-
-private lemma fill_mono (input : F2 → FinDist CT)
-    (hop : ∀ {n L : ℕ}, LayeredCircuit n L → (Fin n → CT) → FinDist CT)
-    (dec : CT → F2) (μ : ℕ) {m : ℕ} (cs : Fin m → CT) (bs : Fin m → F2) :
-    (FinDist.pure (decide (∀ i, dec (cs i) = bs i))).prob (· = false) ≤
-    (execAdaptiveMultiHop input (@hop) dec cs bs (fill CT m μ)).prob (· = false) := by
-  induction μ generalizing m with
-  | zero => simp only [fill, execAdaptiveMultiHop, le_refl]
-  | succ μ ih =>
-    rw [fill, execAdaptiveMultiHop, FinDist.prob_bind]
-    refine le_trans (FinDist.expect_const _ _).symm.le (FinDist.expect_mono _ fun x => ?_)
-    refine le_trans ?_ (ih (Fin.snoc cs x) (Fin.snoc bs 0))
-    simp only [FinDist.prob, FinDist.expect_pure]
-    by_cases h : ∀ i, dec (cs i) = bs i
-    · simp [h]; split <;> norm_num
-    · have hn : ¬ ∀ i, dec ((Fin.snoc cs x : Fin (m+1) → CT) i) = (Fin.snoc bs 0 : Fin (m+1) → F2) i := by
-        intro he
-        exact h fun i => by simpa using he i.castSucc
-      simp [h, hn]
-
--- Absorb any spare gate allowance into the last hop. With no hops the charged
--- gate count is zero. The input and hop exponents are preserved.
-private def budget (t S : ℕ) := if t = 0 then 0 else S
-
 private lemma compare [Fintype Raw] [Nonempty Raw]
-    (d : FinDist K) (w : K → ℝ) (hw : ∀ k, 0 ≤ w k)
+    (d : FinDist K) (w : K → ℝ)
     (enc : F2 → FinDist Raw) (convert : Raw → FinDist CT)
     (hop : ∀ {n L : ℕ}, LayeredCircuit n L → (Fin n → CT) → FinDist CT)
     (dec : K → CT → F2)
     {m μ t S : ℕ} (p : ObservedMultiHop Raw CT m μ t S)
     (cs : Fin m → CT) (bs : Fin m → F2) :
-    ∃ q : AdaptiveMultiHop CT m μ t (budget t S),
+    ∃ q : AdaptiveMultiHop CT m μ t S,
     score d w (fun k => (execObservedMultiHop enc convert (@hop) (dec k) cs bs p).prob (· = false)) ≤
     score d w (fun k => (execAdaptiveMultiHop (fun b => (enc b).bind convert) (@hop)
       (dec k) cs bs q).prob (· = false)) := by
   induction p with
-  | @done m μ S =>
-    refine ⟨fill CT m μ, FinDist.expect_mono _ fun k => mul_le_mul_of_nonneg_left ?_ (hw k)⟩
-    simp only [execObservedMultiHop]
-    exact fill_mono _ (@hop) _ _ _ _
+  | done => exact ⟨.done, le_rfl⟩
   | @encStep m μ t S b next ih =>
     choose q hq using fun raw ct => ih raw ct (Fin.snoc cs ct) (Fin.snoc bs b)
     let val := fun ct raw => score d w (fun k =>
@@ -90,17 +58,10 @@ private lemma compare [Fintype Raw] [Nonempty Raw]
   | @hopStep m μ t n L s r C hs sel next ih =>
     choose q hq using fun ct => ih ct (Fin.snoc cs ct)
       (Fin.snoc bs (C.eval (fun i => bs (sel i))))
-    cases t with
-    | zero =>
-      refine ⟨.hopStep (S_step := s+r) (S_rem := 0) C (by omega) sel q, ?_⟩
-      simp only [execObservedMultiHop, execAdaptiveMultiHop, FinDist.prob_bind]
-      rw [interchange, interchange]
-      exact FinDist.expect_mono _ hq
-    | succ t =>
-      refine ⟨.hopStep (S_step := s) (S_rem := r) C hs sel q, ?_⟩
-      simp only [execObservedMultiHop, execAdaptiveMultiHop, FinDist.prob_bind]
-      rw [interchange, interchange]
-      exact FinDist.expect_mono _ hq
+    refine ⟨.hopStep (S_step := s) (S_rem := r) C hs sel q, ?_⟩
+    simp only [execObservedMultiHop, execAdaptiveMultiHop, FinDist.prob_bind]
+    rw [interchange, interchange]
+    exact FinDist.expect_mono _ hq
 
 private def pub {P E S : Type} (k : P × E × S) := (k.1, k.2.1)
 
@@ -164,15 +125,14 @@ theorem liftObservation {sch : MultiHopFHEScheme} {M : CompModel} (h : AdaptiveC
       (fun C xs => sch.evalHop u.2 C xs) (dec k) Fin.elim0 Fin.elim0
       (strat u.1 u.2)).prob (· = false)
   choose q hq using fun u : sch.PK l × sch.EVK l =>
-    compare d (weight u) (fun k => by unfold weight; split <;> norm_num)
+    compare d (weight u)
       (sch.enc u.1) (sch.inConvert u.2) (fun C xs => sch.evalHop u.2 C xs)
       dec (strat u.1 u.2) Fin.elim0 Fin.elim0
   let run' (u : sch.PK l × sch.EVK l) (k : sch.PK l × sch.EVK l × sch.SK l) :=
     (execAdaptiveMultiHop (fun b => (sch.enc u.1 b).bind (sch.inConvert u.2))
       (fun C xs => sch.evalHop u.2 C xs) (dec k) Fin.elim0 Fin.elim0
       (q u)).prob (· = false)
-  have hS : budget t S ≤ l ^ dSize := by unfold budget; split <;> omega
-  have hbound := hb l μ t (budget t S) hμ ht hS (fun pk evk => q (pk, evk))
+  have hbound := hb l μ t S hμ ht hs (fun pk evk => q (pk, evk))
   rw [FinDist.prob_bind] at hbound ⊢
   change d.expect (fun k => run (pub k) k) ≤ err l
   change d.expect (fun k => run' (pub k) k) ≤ err l at hbound

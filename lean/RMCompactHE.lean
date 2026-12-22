@@ -1,6 +1,7 @@
 import RMCompactHE.Prob
 import RMCompactHE.ReedMuller
 import RMCompactHE.Prelim
+import RMCompactHE.SchemeDefs
 import RMCompactHE.HardnessDefs
 import RMCompactHE.SearchToDecision
 import RMCompactHE.Hardness
@@ -8,10 +9,15 @@ import RMCompactHE.LinearTests
 import RMCompactHE.AlgebraicAttacks
 import RMCompactHE.Cryptanalysis
 import RMCompactHE.Construction
+import RMCompactHE.PaperAlgorithm
 import RMCompactHE.WallaceBoot
+import RMCompactHE.Trace
+import RMCompactHE.KeyTranscript
 import RMCompactHE.Correctness
 import RMCompactHE.IndCpa
 import RMCompactHE.KeyCascade
 import RMCompactHE.Security
+import RMCompactHE.PaperSize
+import RMCompactHE.PaperTables
 import RMCompactHE.Paper
 import RMCompactHE.AxiomAudit
