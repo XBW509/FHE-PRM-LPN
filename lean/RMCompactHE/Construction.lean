@@ -15,7 +15,7 @@
     `SchemeLHE`, `SchemeFHE`) and Assumption 6.6(1) (`CircPRMAssumption1`, `def:circ-prm`).
     (Proposition 6.5, `SchemeBoot`, and Assumption 6.6(2) are formalized in `WallaceBoot.lean`.)
 -/
-import RMCompactHE.Cryptanalysis
+import RMCompactHE.SchemeDefs
 import Mathlib.Analysis.SpecialFunctions.Log.Base
 
 noncomputable section

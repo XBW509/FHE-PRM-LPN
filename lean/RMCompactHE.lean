@@ -13,4 +13,5 @@ import RMCompactHE.Correctness
 import RMCompactHE.IndCpa
 import RMCompactHE.KeyCascade
 import RMCompactHE.Security
+import RMCompactHE.Paper
 import RMCompactHE.AxiomAudit

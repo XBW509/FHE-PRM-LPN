@@ -118,6 +118,21 @@ At $n=4096$ and $\kappa=128$, the earlier review independently reproduced the [c
 
 ### Lean-specific findings and revisions
 
+#### Current status after integration
+
+The additional results are now in [the main Lean library](lean/RMCompactHE/Paper.lean). See the [updated correspondence](lean/CORRESPONDENCE.md#correctness-and-security-refinements) for the theorem names, hypotheses and [verification command](lean/README.md#checking-correctness-and-conditional-security-separately). The older review below records what the previous declarations covered. Several of its suggested qualifications are now obsolete.
+
+- **Theorems 7.2 and 7.3.** [Correctness.lean](lean/RMCompactHE/Correctness.lean#L2409) checks the intermediate failure event. The [sampled transcript theorem](lean/RMCompactHE/Correctness.lean#L6023) and [observed strategies](lean/RMCompactHE/Observed.lean) cover the actual keys and both raw and converted observations. Each honest encryption has one committed conversion. The bound is joint over the run. Conditioning on an arbitrary observed ciphertext would be a different claim.
+- **Informal Theorem 3.** [LeveledReuse.lean](lean/RMCompactHE/LeveledReuse.lean) bounds joint failure across adaptive one-hop calls under one key. The strategy can select later fresh bits using earlier observations. The bound uses predeclared budgets for fresh encryptions and cumulative gate count.
+- **Corollary 7.6.** [Sampling.lean](lean/RMCompactHE/Sampling.lean) proves part (a) for the paper's dyadic schedule, including length dispatch and exact sampling laws. The [entry theorem](lean/RMCompactHE/Security.lean#L7382) and its asymptotic corollaries establish the sharper part (b)(ii) bounds. The earlier objection to the exponent concerned an older estimate.
+- **Propositions 6.3–6.5.** [TableGrowth.lean](lean/RMCompactHE/TableGrowth.lean) supplies the general asymptotics. [Sizes.lean](lean/RMCompactHE/Sizes.lean) checks the sparse gate count separately from the padded circuit's functional proof.
+- **Remaining model questions.** The [weak-learning result](lean/RMCompactHE/Learning.lean) applies to fresh decryption for learners whose scoring experiment is admissible in the computational model. Extending this to all polynomial-time quantum learners would require a proof of admissibility. The model and implementation costs still need an independent justification.
+
+**Verification record.** With Lean and Mathlib v4.33.1, the clean correctness and security build reused cached dependencies. Compilation took 153.794 seconds. The axiom audit took 6.694 seconds and checked 3,665 declarations, including 2,549 theorem declarations. Only `propext`, `Classical.choice` and `Quot.sound` occurred. Sequential kernel replay passed for all 16 modules in 79.858 seconds. The full successful run took 240.403 seconds. The separate cryptanalysis and key-recovery modules were outside this check.
+
+<details>
+<summary>Historical audit and revision suggestions before integration</summary>
+
 **Scope of the review.** The original reading notes at `f86883b` inventoried all 34 labels. The subsequent audit compared the working draft at base revision `a05ff97` with the Lean definitions, theorem statements and proof dependencies for **22 labels**. All 38 cited names in that subset resolved. The eight plain statements matched under the draft’s conventions. Ten used a variant and four covered part of the paper statement. The other 12 labels, including the separate cryptanalysis, key-recovery and hardness results, were outside the deeper review. Computational assumptions were checked as definitions only.
 
 The isolated correctness and security build and kernel replay passed. The audit traced 55 paths through proof bodies, checked 3,213 local declarations for unexpected axioms, and passed ten additional Lean checks. A successful build checks the Lean propositions. Comparing them with the prose still requires reading the quantifiers, definitions and conclusions.
@@ -197,9 +212,11 @@ The [security theorem](lean/RMCompactHE/IndCpa.lean#L3939) quantifies over [`Com
 
 For the full mapping, see [the repository’s correspondence guide](lean/CORRESPONDENCE.md). The additional local review files are in `reviews/statement-check/`. They include the item-by-item audit, extra Lean checks, dependency paths and verification results. This directory is ignored by Git.
 
+</details>
+
 ## 3. Research directions
 
-For this draft, the most useful next result would connect the single-gate estimates to a computation starting from honest encryptions. A closer Lean model of the adaptive experiment would address a second gap. Both can be pursued without changing the construction. The remaining questions are candidates for a follow-up paper.
+For this draft, the most useful next result would connect the single-gate estimates to a computation starting from honest encryptions. The adaptive experiment now has a joint proof. A useful next step is to relate the computational model to explicit implementations. The remaining questions are candidates for a follow-up paper.
 
 ### For this paper
 
@@ -207,9 +224,9 @@ For this draft, the most useful next result would connect the single-gate estima
 
 I would start with two honest encryptions, both entry conversions and one NAND at the $n=4096$ setting discussed above. Report the probability of sampling a bad key separately from the failure bound conditional on a good key. The immediate question is whether a sharper analysis of fresh encryption and conversion can give a useful bound at the reported $n_0$. This would connect the gate estimates in §8 to a computation that begins with plaintext inputs.
 
-#### Can Lean verify the adaptive experiment as written?
+#### Which computations meet the formal cost and admissibility conditions?
 
-The [correspondence table](lean/CORRESPONDENCE.md#L81) identifies two differences in Theorem 7.3. A focused formalization project would retain the actual internal keys sampled during setup and let the adaptive evaluator see each raw fresh ciphertext before its single conversion. The target is the same cumulative failure bound under the paper's stated budgets. This would settle precisely which observations the reuse guarantee permits.
+An explicit circuit implementation of the public experiment in [Learning.lean](lean/RMCompactHE/Learning.lean) would connect a learner's own runtime to the model's bound for the complete scoring procedure. A separate cost analysis could start with the exact random-bit counts in [Sampling.lean](lean/RMCompactHE/Sampling.lean) and the encoded sizes in [Sizes.lean](lean/RMCompactHE/Sizes.lean).
 
 ### For a follow-up paper
 

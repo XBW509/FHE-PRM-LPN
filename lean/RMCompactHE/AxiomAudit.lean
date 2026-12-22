@@ -5,7 +5,9 @@
   present and type-checked in the `RMCompactHE` namespace.
 -/
 import RMCompactHE.Hardness
-import RMCompactHE.Security
+import RMCompactHE.Cryptanalysis
+import RMCompactHE.KeyCascade
+import RMCompactHE.Paper
 
 noncomputable section
 
@@ -89,15 +91,23 @@ example := @RMCompactHE.CircPRMAssumption2
 -- Section 7 (Correctness, IND-CPA Security, Key Cascade, Asymptotic Regimes: Items 7.1–7.6)
 example := @RMCompactHE.rem_brakerski
 example := @RMCompactHE.thm_correctness
+example := @RMCompactHE.thm_correctness_paper
 example := @RMCompactHE.thm_univ_closure
+example := @RMCompactHE.thm_univ_closure_paper
+example := @RMCompactHE.UniversalClosure.leveled
 example := @RMCompactHE.leveledKeyGood_prob_not_le
 example := @RMCompactHE.leveledEval_prob_of_leveledKeyGood
 example := @RMCompactHE.thm_ind_cpa
 example := @RMCompactHE.prop_key_cascade
 example := @RMCompactHE.cor_fhe_cpa
 example := @RMCompactHE.cor_fhe_cpa_part_a
+example := @RMCompactHE.cor_fhe_cpa_part_a_error
 example := @RMCompactHE.cor_fhe_cpa_part_b1
 example := @RMCompactHE.cor_fhe_cpa_part_b2
+example := @RMCompactHE.freshEncryptValid_sharp
+example := @RMCompactHE.cor_fhe_cpa_part_b2_entry
+example := @RMCompactHE.cor_fhe_cpa_part_b2_entry_bigO
+example := @RMCompactHE.cor_fhe_cpa_part_b2_entry_negligible
 example := RMCompactHE.cor_fhe_cpa RMCompactHE.ConcreteAlgCircuitModel
 
 end RMCompactHE.Audit
