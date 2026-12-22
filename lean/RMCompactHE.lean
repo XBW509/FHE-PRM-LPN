@@ -11,6 +11,7 @@ import RMCompactHE.Construction
 import RMCompactHE.PaperAlgorithm
 import RMCompactHE.WallaceBoot
 import RMCompactHE.Trace
+import RMCompactHE.KeyTranscript
 import RMCompactHE.Correctness
 import RMCompactHE.IndCpa
 import RMCompactHE.KeyCascade

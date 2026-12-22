@@ -3258,17 +3258,25 @@ private lemma piFin_bind_each_sec {α β : Type*} :
 /-- Universal key-generation closure predicate for `SchemeLevel` / `SchemeLevelTwoB`
 (`Theorem 7.3` & `Informal Theorem 3(i)`): `(pk, evk, sk)` satisfies `FreshInClosed` on `K_in`
 and `LevelEvkClosed` across all `L` levels simultaneously. -/
-def LeveledKeyGood {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀)
+def LeveledTranscriptGood {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀)
     (δ_mid δ_inv eps_in epsRef epsXor epsNand : ℝ)
-    (q : PubKey n₀ (2 ^ a) × FullLeveledEvk a n₀ cfg L × FullSecKey n₀ (2 ^ a)) : Prop :=
-  ∃ (S_lvl : Fin (L + 1) → Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)
-    (S_mid : Fin L → Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2),
+    (q : PubKey n₀ (2 ^ a) × FullLeveledEvk a n₀ cfg L × FullSecKey n₀ (2 ^ a))
+    (S_lvl : Fin (L + 1) → InternalMatrix a)
+    (S_mid : Fin L → InternalMatrix a) : Prop :=
     q.2.2.2 = S_lvl (Fin.last L) ∧
     FreshInClosed cfg hn₀ δ_mid eps_in q.1 (S_lvl 0) q.2.1.K_in ∧
     ∀ τ : Fin L, LevelEvkClosed cfg δ_mid δ_inv epsRef epsXor epsNand
       (S_lvl τ.castSucc) (S_mid τ) (S_lvl τ.succ) (q.2.1.levels τ)
 
-lemma leveledKeyGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
+/-- Projected interface for callers that only receive the key tuple. -/
+def LeveledKeyGood {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀)
+    (δ_mid δ_inv eps_in epsRef epsXor epsNand : ℝ)
+    (q : PubKey n₀ (2 ^ a) × FullLeveledEvk a n₀ cfg L × FullSecKey n₀ (2 ^ a)) : Prop :=
+  ∃ (S_lvl : Fin (L + 1) → Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2)
+    (S_mid : Fin L → Matrix (Fin (2 ^ a)) (Fin (2 ^ a)) F2),
+    LeveledTranscriptGood hn₀ cfg δ_mid δ_inv eps_in epsRef epsXor epsNand q S_lvl S_mid
+
+lemma leveledTranscriptGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
     {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
     (spec : EncodingCorrectnessSpec cfg h_maj h' k_maj k_nand δ_mid δ_inv)
     (hγ₀ : 0 < γ₀)
@@ -3287,9 +3295,9 @@ lemma leveledKeyGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
     let errRef := gateLookupErr n s_op p h_maj h' δ_mid δ_inv .ref
     let eps_in := (2 : ℝ) ^ (κ : ℝ) * (2 * errFresh + 2 * errRef)
     let epsOp := univTableErr n T_ev κ spec.N_op s_op p h_maj h' δ_mid δ_inv
-    (leveledKeyGen hn₀ cfg L).prob
-      (fun q => ¬ LeveledKeyGood hn₀ cfg δ_mid δ_inv eps_in
-        (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+    (leveledKeyGenTranscript hn₀ cfg L).prob
+      (fun q => ¬ LeveledTranscriptGood hn₀ cfg δ_mid δ_inv eps_in
+        (epsOp .ref) (epsOp .xor) (epsOp .nand) q.1 q.2.1 q.2.2) ≤
       ((3 * L + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) := by
   dsimp only
   let n : ℕ := 2 ^ a
@@ -3332,7 +3340,7 @@ lemma leveledKeyGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
           hnot ⟨hRef, hXor, hNand⟩).trans (h1 S_mid S_out).2.2
       · linarith [(h1 S_in S_mid).1]
     · linarith [(h1 S_in S_out).2.1]
-  unfold leveledKeyGen
+  unfold leveledKeyGenTranscript
   have hreord :
       ((pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
         (FinDist.unifType (Fin (L + 1) → Matrix (Fin n) (Fin n) F2)).bind fun S_lvl =>
@@ -3348,8 +3356,8 @@ lemma leveledKeyGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
             (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
             ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).map
           fun lvls =>
-            (pk, ({ K_in := K_in, levels := lvls } : FullLeveledEvk a n₀ cfg L),
-             (S_init, S_lvl (Fin.last L)))) =
+            ((pk, ({ K_in := K_in, levels := lvls } : FullLeveledEvk a n₀ cfg L),
+             (S_init, S_lvl (Fin.last L))), S_lvl, S_mid)) =
       ((FinDist.unifType (Fin (L + 1) → Matrix (Fin n) (Fin n) F2)).bind fun S_lvl =>
         (FinDist.unifType (Fin L → Matrix (Fin n) (Fin n) F2)).bind fun S_mid =>
         (((pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
@@ -3365,8 +3373,8 @@ lemma leveledKeyGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
               (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
               ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).map
             fun lvls =>
-              (pk, ({ K_in := K_in, levels := lvls } : FullLeveledEvk a n₀ cfg L),
-               (S_init, S_lvl (Fin.last L))))) := by
+              ((pk, ({ K_in := K_in, levels := lvls } : FullLeveledEvk a n₀ cfg L),
+               (S_init, S_lvl (Fin.last L))), S_lvl, S_mid))) := by
     rw [finDist_bind_comm_sec]
     refine congrArg (FinDist.bind _) (funext fun S_lvl => ?_)
     rw [finDist_bind_comm_sec]
@@ -3424,8 +3432,37 @@ lemma leveledKeyGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
     rintro ⟨pk, S_init, K_in⟩ hIn
     rw [FinDist.prob_map]
     refine (FinDist.prob_mono _ fun lvls hnot hall =>
-      hnot ⟨S_lvl, S_mid, rfl, hIn, hall⟩).trans hlvls
+      hnot ⟨rfl, hIn, hall⟩).trans hlvls
   · push_cast; linarith [hprob_in]
+
+lemma leveledKeyGood_prob_not_le {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
+    {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
+    (spec : EncodingCorrectnessSpec cfg h_maj h' k_maj k_nand δ_mid δ_inv)
+    (hγ₀ : 0 < γ₀)
+    (hmargin : (5 / 32 : ℝ) + freshNoiseRate n₀ ≤ δ_mid - γ₀)
+    (hδ_mid_le : δ_mid ≤ δ_inv) (hδ_inv_lt : δ_inv < 1 / 2)
+    (s_op : TableOp → ℕ)
+    (hs_pos : ∀ op, 1 ≤ s_op op)
+    (hs_k : ∀ op, s_op op ≤ min (spec.k_op op) (2 ^ a))
+    (hs_fl : ∀ op, s_op op ≤ Nat.floor (tableOpDelta δ_mid δ_inv op * ((2 ^ a : ℕ) : ℝ)))
+    {κ : ℕ} (hκ : 1 ≤ κ) :
+    let n : ℕ := 2 ^ a
+    let T_ev : ℕ := 2 ^ (cfg.dStar + 1) - 1
+    let p := ermRate cfg.h_mask cfg.L_sum
+    let errFresh := Real.exp (-(7 / 1152 : ℝ) * Real.sqrt (n₀ : ℝ)) +
+                    Real.exp (-2 * γ₀ ^ 2 * (n : ℝ))
+    let errRef := gateLookupErr n s_op p h_maj h' δ_mid δ_inv .ref
+    let eps_in := (2 : ℝ) ^ (κ : ℝ) * (2 * errFresh + 2 * errRef)
+    let epsOp := univTableErr n T_ev κ spec.N_op s_op p h_maj h' δ_mid δ_inv
+    (leveledKeyGen hn₀ cfg L).prob
+      (fun q => ¬ LeveledKeyGood hn₀ cfg δ_mid δ_inv eps_in
+        (epsOp .ref) (epsOp .xor) (epsOp .nand) q) ≤
+      ((3 * L + 1 : ℕ) : ℝ) * (2 : ℝ) ^ (-(κ : ℝ)) := by
+  have h := leveledTranscriptGood_prob_not_le (L := L) hn₀ spec hγ₀ hmargin
+    hδ_mid_le hδ_inv_lt s_op hs_pos hs_k hs_fl hκ
+  dsimp only
+  rw [← leveledKeyGenTranscript_forget, FinDist.prob_map]
+  exact (FinDist.prob_mono _ fun q hbad hg => hbad ⟨q.2.1, q.2.2, hg⟩).trans h
 
 private lemma leveledEval_prob_of_keyGood_abstract {a n₀ L : ℕ} (hn₀ : 1 ≤ n₀)
     {cfg : EncodingConfig a n₀} {δ_mid δ_inv : ℝ}
