@@ -3,7 +3,7 @@
   Section 7.1 (Fixed-Circuit and Reused-Key Correctness):
   - Equation `(eq:maj-fail)` (`majFailProb`, `majFailProb_eq_and_le`, `berVec_maj_prob_mono`):
     Exact binomial sum and `choose(2h - 1, h) δ^h` upper bound for odd-arity majority failure.
-  - Theorem 7.2 (`thm_correctness`, `thm:correctness`):
+  - Theorem 7.2 (`thm_correctness_trace`, `thm:correctness`):
     Fresh sparse-LPN encryption conditional error law `Ber(q_w)^n`, multiplicative Chernoff tail
     on `W = wt(ξ) + wt(e_u)`, single-lookup `s_op`-th factorial-moment tail bound under
     `k_op`-wise (binary Vandermonde) or `n`-wise (two-block one-hot) coordinate independence,
@@ -15,7 +15,7 @@
     (`Item 2`), bootstrapping key `bk` validity, and adaptive multi-hop correctness for
     `SchemeFHE` and `SchemeBoot`.
 -/
-import RMCompactHE.WallaceBoot
+import RMCompactHE.Trace
 
 noncomputable section
 
@@ -2215,6 +2215,35 @@ lemma single_lookup_tail_bound {dStar m h_mask L_sum n r_op s : ℕ}
     erm_mask_subset_moment hh (pt ρ) (fun j => (F_gate j).1.eval (pt ρ) + b_out) J).trans
     (hmom J hJ)
 
+/-- Event ℬ_C of Theorem 7.2. A successful run requires every fresh
+ciphertext, every entry switch, both refreshes of every NAND and every
+layer output (including pass wires) to meet its target threshold. -/
+def badCircuitProb {a n₀ μ L : ℕ} (hn₀ : 1 ≤ n₀) (cfg : EncodingConfig a n₀)
+    (δ_mid δ_inv : ℝ) (C : LayeredCircuit μ L) (b : Fin μ → F2) : ℝ :=
+  let n := 2 ^ a
+  let dFreshAll :=
+    (pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
+      (FinDist.piFin fun i : Fin μ => encDist hn₀ pk (b i)).map fun freshCts => (S_init, freshCts)
+  (dFreshAll.bind fun ⟨S_init, freshCts⟩ =>
+    (FinDist.unifType (Fin (L + 1) → Matrix (Fin n) (Fin n) F2)).bind fun S_lvl =>
+      (FinDist.unifType (Fin L → Matrix (Fin n) (Fin n) F2)).bind fun S_mid =>
+        ((sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
+          (S_lvl 0) (cfg.F_in S_init)).bind fun K_in =>
+          FinDist.piFin fun i => evalRef cfg K_in (freshCts i)).bind fun cts₀ =>
+          ((FinDist.piFin fun τ : Fin L =>
+            (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
+              (S_lvl τ.succ) (cfg.F_xor (S_lvl τ.castSucc))).bind fun K_xor =>
+            (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
+              (S_mid τ) (cfg.F_ref (S_lvl τ.castSucc))).bind fun K_ref =>
+            (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
+              (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
+              ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).bind
+            fun lvls =>
+              traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ (Fin.last L)).map fun finalLayer =>
+            ((∀ i, ValidCt δ_mid S_init (b i) (freshCts i)) ∧
+              traceOK δ_inv (S_lvl (Fin.last L)) (C.layerVals b (Fin.last L)) finalLayer)).prob
+    (fun ok => ¬ ok)
+
 /-- **Theorem 7.2 (`thm:correctness`, Correctness for a Fixed Circuit):**
 Under the margin hypotheses `5 / 32 + 1 / (4 √n₀) ≤ δ_mid - γ₀` (`γ₀ > 0`),
 `0 ≤ δ_mid ≤ δ_inv < 1 / 2`, and `1 ≤ s_op ≤ min(k_op, ⌊δ_op n⌋)` (`n = 2^a`, `n₀ ≥ 1`):
@@ -2223,9 +2252,9 @@ Under the margin hypotheses `5 / 32 + 1 / (4 √n₀) ≤ δ_mid - γ₀` (`γ�
 2. For every fixed layered Boolean circuit `C : 𝔽₂^μ → 𝔽₂` of depth `L` and size `|C|`
    evaluated by `SchemeLevel` or `SchemeLevelTwoB` (`spec : EncodingCorrectnessSpec ...`) on `μ`
    fresh encryptions of `b ∈ 𝔽₂^μ`,
-   `Pr[Dec(sk, ct_C) ≠ C(b)] ≤ μ * (exp(-(7/1152) √n₀) + exp(-2 γ₀² n))`
+   `Pr[Dec(sk, ct_C) ≠ C(b)] ≤ Pr[ℬ_C] ≤ μ * (exp(-(7/1152) √n₀) + exp(-2 γ₀² n))`
    `+ (3 |C| + μ) * max_{op ∈ {ref, xor, nand}} choose(n, s_op) p_op^{s_op} / choose(⌊δ_op n⌋ + 1, s_op)`. -/
-theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
+theorem thm_correctness_trace {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
     {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
     (spec : EncodingCorrectnessSpec cfg h_maj h' k_maj k_nand δ_mid δ_inv)
     (hγ₀ : 0 < γ₀)
@@ -2249,6 +2278,8 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
         (FinDist.piFin fun i => encDist hn₀ pk (b i)).bind fun freshCts =>
           (leveledEval cfg evk C freshCts).map fun ct_C => (sk, ct_C)).prob
             (fun q => decWithKey q.1.2 q.2 ≠ C.eval b) ≤
+        badCircuitProb hn₀ cfg δ_mid δ_inv C b ∧
+      badCircuitProb hn₀ cfg δ_mid δ_inv C b ≤
         (μ : ℝ) * errFresh + ((3 * C.size + μ : ℕ) : ℝ) * errGateMax) := by
   dsimp only
   let n : ℕ := 2 ^ a
@@ -2303,10 +2334,10 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
               ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).bind
             fun evk_τ =>
               FinDist.piFin fun j : Fin w_next =>
-                evalGateHom cfg evk_τ prevCts (gates_τ j)).prob
+                traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (gates_τ j)).prob
             (fun nextCts =>
               ¬ ∀ j : Fin w_next,
-                  ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) (nextCts j)) ≤
+                  (nextCts j).2 ∧ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) (nextCts j).1) ≤
           3 * (w_next : ℝ) * errGateMax := by
       intro w_prev w_next S_in S_mid_τ S_out prevVals prevCts hprev gates_τ
       let dEvk :=
@@ -2320,25 +2351,28 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
       -- By union bound (`prob_exists_finset_le`) over `j : Fin w_next`:
       have hunion :
           (dEvk.bind fun evk_τ =>
-            FinDist.piFin fun j : Fin w_next => evalGateHom cfg evk_τ prevCts (gates_τ j)).prob
+            FinDist.piFin fun j : Fin w_next => traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (gates_τ j)).prob
               (fun nextCts =>
                 ¬ ∀ j : Fin w_next,
-                    ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) (nextCts j)) ≤
+                    (nextCts j).2 ∧ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) (nextCts j).1) ≤
           ∑ j : Fin w_next,
-            (dEvk.bind fun evk_τ => evalGateHom cfg evk_τ prevCts (gates_τ j)).prob
-              (fun ct_j => ¬ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) ct_j) := by
+            (dEvk.bind fun evk_τ => traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (gates_τ j)).prob
+              (fun ct_j => ¬ (ct_j.2 ∧ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) ct_j.1)) := by
         -- First bound `¬ ∀ j, P j (nextCts j)` inside `dEvk.bind` using `expect_mono`:
         rw [FinDist.prob_bind]
         have hpt : ∀ evk_τ : LevelEvk a n₀ cfg,
-            (FinDist.piFin fun j : Fin w_next => evalGateHom cfg evk_τ prevCts (gates_τ j)).prob
+            (FinDist.piFin fun j : Fin w_next => traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (gates_τ j)).prob
               (fun nextCts =>
                 ¬ ∀ j : Fin w_next,
-                    ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) (nextCts j)) ≤
+                    (nextCts j).2 ∧ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) (nextCts j).1) ≤
             ∑ j : Fin w_next,
-              (evalGateHom cfg evk_τ prevCts (gates_τ j)).prob
-                (fun ct_j => ¬ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) ct_j) := by
+              (traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (gates_τ j)).prob
+                (fun ct_j => ¬ (ct_j.2 ∧ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) ct_j.1)) := by
           intro evk_τ
-          exact piFin_prob_not_forall_le _ _
+          exact piFin_prob_not_forall_le
+            (fun j => traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (gates_τ j))
+            (fun j row => row.2 ∧ ValidCt δ_inv S_out
+              (LayeredCircuit.evalGate prevVals (gates_τ j)) row.1)
         refine (FinDist.expect_mono dEvk hpt).trans ?_
         rw [FinDist.expect_finset_sum]
         refine Finset.sum_le_sum fun j _ => ?_
@@ -2346,13 +2380,15 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
       refine hunion.trans ?_
       -- Bound each single gate `j : Fin w_next` by `3 * errGateMax`:
       have hgate_each : ∀ j : Fin w_next,
-          (dEvk.bind fun evk_τ => evalGateHom cfg evk_τ prevCts (gates_τ j)).prob
-            (fun ct_j => ¬ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) ct_j) ≤
+          (dEvk.bind fun evk_τ => traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (gates_τ j)).prob
+            (fun ct_j => ¬ (ct_j.2 ∧ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) ct_j.1)) ≤
           3 * errGateMax := by
         intro j
         cases hg : gates_τ j with
         | pass i =>
-            dsimp only [LayeredCircuit.evalGate, evalGateHom]
+            dsimp only [LayeredCircuit.evalGate, traceGate, evalGateHom]
+            rw [← finDist_bind_map, FinDist.prob_map]
+            simp only [true_and]
             -- Marginalize `K_ref` and `K_nand` out of `dEvk`:
             have hmarg_xor :
                 (dEvk.bind fun evk_τ => evalXOR cfg evk_τ.K_xor (prevCts i) (zeroCt n n)) =
@@ -2379,7 +2415,9 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
             change _ ≤ errOp .xor at hxor_bnd
             exact hxor_bnd.trans (by linarith [herr_xor_le, herrMax_nn])
         | xorGate i₀ i₁ =>
-            dsimp only [LayeredCircuit.evalGate, evalGateHom]
+            dsimp only [LayeredCircuit.evalGate, traceGate, evalGateHom]
+            rw [← finDist_bind_map, FinDist.prob_map]
+            simp only [true_and]
             have hmarg_xor :
                 (dEvk.bind fun evk_τ => evalXOR cfg evk_τ.K_xor (prevCts i₀) (prevCts i₁)) =
                 ((sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
@@ -2403,19 +2441,22 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
             change _ ≤ errOp .xor at hxor_bnd
             exact hxor_bnd.trans (by linarith [herr_xor_le, herrMax_nn])
         | nandGate i₀ i₁ =>
-            dsimp only [LayeredCircuit.evalGate, evalGateHom]
+            dsimp only [LayeredCircuit.evalGate]
             -- Marginalize `K_xor`, then sample `(ct'₀, ct'₁)` from `K_ref` BEFORE `K_nand`:
             have hmarg_nand :
-                (dEvk.bind fun evk_τ => evalNAND cfg evk_τ.K_ref evk_τ.K_nand (prevCts i₀) (prevCts i₁)) =
+                (dEvk.bind fun evk_τ => traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (.nandGate i₀ i₁)) =
                 (((sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
                     S_mid_τ (cfg.F_ref S_in)).bind fun K_ref =>
                   (evalRef cfg K_ref (prevCts i₀)).prod (evalRef cfg K_ref (prevCts i₁))).bind
                   fun ⟨ct'₀, ct'₁⟩ =>
                     (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
                       S_out (cfg.F_nand S_mid_τ)).bind fun K_nand =>
-                      cfg.randNandDist.map fun ρ => evalKeySwitchAt K_nand (packTwoCtVars ct'₀ ct'₁ ρ)) := by
+                      cfg.randNandDist.map fun ρ =>
+                        (evalKeySwitchAt K_nand (packTwoCtVars ct'₀ ct'₁ ρ),
+                         ValidCt δ_mid S_mid_τ (prevVals i₀) ct'₀ ∧
+                         ValidCt δ_mid S_mid_τ (prevVals i₁) ct'₁)) := by
               ext ct_out
-              dsimp [dEvk, evalNAND]
+              dsimp [dEvk, traceGate]
               simp only [FinDist.pmf_bind, FinDist.expect_bind, FinDist.expect_map,
                 FinDist.expect_prod, FinDist.expect_const]
               refine FinDist.expect_congr _ fun K_ref _ => ?_
@@ -2488,8 +2529,10 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
                   ((sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
                     S_out (cfg.F_nand S_mid_τ)).bind fun K_nand =>
                     cfg.randNandDist.map fun ρ =>
-                      evalKeySwitchAt K_nand (packTwoCtVars pair.1 pair.2 ρ)).prob
-                    (fun ct_j => ¬ ValidCt δ_inv S_out (1 + prevVals i₀ * prevVals i₁) ct_j) ≤
+                      (evalKeySwitchAt K_nand (packTwoCtVars pair.1 pair.2 ρ),
+                       ValidCt δ_mid S_mid_τ (prevVals i₀) pair.1 ∧
+                       ValidCt δ_mid S_mid_τ (prevVals i₁) pair.2)).prob
+                    (fun ct_j => ¬ (ct_j.2 ∧ ValidCt δ_inv S_out (1 + prevVals i₀ * prevVals i₁) ct_j.1)) ≤
                   (if ¬ ValidCt δ_mid S_mid_τ (prevVals i₀) pair.1 then (1 : ℝ) else 0) +
                   (if ¬ ValidCt δ_mid S_mid_τ (prevVals i₁) pair.2 then (1 : ℝ) else 0) +
                   errOp .nand := by
@@ -2499,7 +2542,7 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
               · rw [if_neg (not_not.mpr hv₀), zero_add]
                 by_cases hv₁ : ValidCt δ_mid S_mid_τ (prevVals i₁) ct'₁
                 · rw [if_neg (not_not.mpr hv₁), zero_add]
-                  exact single_lookup_tail_bound spec.hh_mask hδ_inv0 (hs_fl .nand)
+                  have hbound := single_lookup_tail_bound spec.hh_mask hδ_inv0 (hs_fl .nand)
                     S_out (cfg.F_nand S_mid_τ) (1 + prevVals i₀ * prevVals i₁) cfg.randNandDist
                     (packTwoCtVars ct'₀ ct'₁)
                     (fun J hJ => by
@@ -2507,13 +2550,10 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
                       have hJ_le : J.card ≤ min k_nand (2 ^ a) := hJc ▸ hs_k .nand
                       simpa [hJc, tableOpRate] using spec.mom_nand S_mid_τ (prevVals i₀) (prevVals i₁)
                         ct'₀ ct'₁ hv₀ hv₁ J hJ_le)
+                  change _ ≤ errOp .nand at hbound
+                  simpa only [FinDist.prob_bind, FinDist.prob_map, hv₀, hv₁, true_and] using hbound
                 · rw [if_pos hv₁]
-                  have h1 := FinDist.prob_le_one
-                    ((sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                      S_out (cfg.F_nand S_mid_τ)).bind fun K_nand =>
-                      cfg.randNandDist.map fun ρ =>
-                        evalKeySwitchAt K_nand (packTwoCtVars ct'₀ ct'₁ ρ))
-                    (fun ct_j => ¬ ValidCt δ_inv S_out (1 + prevVals i₀ * prevVals i₁) ct_j)
+                  refine (FinDist.prob_le_one _ _).trans ?_
                   have hnn : 0 ≤ errOp .nand := by
                     unfold errOp gateLookupErr
                     dsimp only [tableOpDelta, tableOpRate, pNandRate]
@@ -2529,12 +2569,7 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
                       hden_pos.le
                   linarith
               · rw [if_pos hv₀]
-                have h1 := FinDist.prob_le_one
-                  ((sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                    S_out (cfg.F_nand S_mid_τ)).bind fun K_nand =>
-                    cfg.randNandDist.map fun ρ =>
-                      evalKeySwitchAt K_nand (packTwoCtVars ct'₀ ct'₁ ρ))
-                  (fun ct_j => ¬ ValidCt δ_inv S_out (1 + prevVals i₀ * prevVals i₁) ct_j)
+                refine (FinDist.prob_le_one _ _).trans ?_
                 have h2 : 0 ≤ (if ¬ ValidCt δ_mid S_mid_τ (prevVals i₁) ct'₁ then (1 : ℝ) else 0) := by
                   split_ifs <;> norm_num
                 have hnn : 0 ≤ errOp .nand := by
@@ -2567,8 +2602,8 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
               _ ≤ 3 * errGateMax := by linarith [herr_ref_le, herr_nand_le]
       calc
         (∑ j : Fin w_next,
-            (dEvk.bind fun evk_τ => evalGateHom cfg evk_τ prevCts (gates_τ j)).prob
-              (fun ct_j => ¬ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) ct_j))
+            (dEvk.bind fun evk_τ => traceGate cfg δ_mid S_mid_τ prevVals evk_τ prevCts (gates_τ j)).prob
+              (fun ct_j => ¬ (ct_j.2 ∧ ValidCt δ_inv S_out (LayeredCircuit.evalGate prevVals (gates_τ j)) ct_j.1)))
           ≤ ∑ _j : Fin w_next, (3 * errGateMax) := Finset.sum_le_sum fun j _ => hgate_each j
         _ = 3 * (w_next : ℝ) * errGateMax := by simp; ring
     -- Layer-by-layer induction for fixed `(S_lvl, S_mid)` and any valid level-`0` ciphertexts `cts₀`:
@@ -2587,11 +2622,9 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
                 (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
                 ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).bind
             fun lvls =>
-              evalLayersHom cfg lvls C cts₀ ⟨t, Nat.lt_succ_of_le ht⟩).prob
-            (fun layerCts =>
-              ¬ ∀ w : Fin (C.width ⟨t, Nat.lt_succ_of_le ht⟩),
-                  ValidCt δ_inv (S_lvl ⟨t, Nat.lt_succ_of_le ht⟩)
-                    (C.layerVals b ⟨t, Nat.lt_succ_of_le ht⟩ w) (layerCts w)) ≤
+              traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ ⟨t, Nat.lt_succ_of_le ht⟩).prob
+            (fun layer => ¬ traceOK δ_inv (S_lvl ⟨t, Nat.lt_succ_of_le ht⟩)
+              (C.layerVals b ⟨t, Nat.lt_succ_of_le ht⟩) layer) ≤
           (∑ τ ∈ Finset.univ.filter (fun τ : Fin L => τ.1 < t),
             3 * (C.width τ.succ : ℝ) * errGateMax) := by
       intro S_lvl S_mid cts₀ hcts₀ t
@@ -2602,26 +2635,24 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
           rw [hemp, Finset.sum_empty]
           rw [FinDist.prob_bind]
           have h0 : ∀ lvls : Fin L → LevelEvk a n₀ cfg,
-              (evalLayersHom cfg lvls C cts₀ ⟨0, Nat.zero_lt_succ L⟩).prob
-                (fun layerCts =>
-                  ¬ ∀ w : Fin (C.width ⟨0, Nat.zero_lt_succ L⟩),
-                      ValidCt δ_inv (S_lvl ⟨0, Nat.zero_lt_succ L⟩)
-                        (C.layerVals b ⟨0, Nat.zero_lt_succ L⟩ w) (layerCts w)) = 0 := by
+              (traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ ⟨0, Nat.zero_lt_succ L⟩).prob
+                (fun layer => ¬ traceOK δ_inv (S_lvl ⟨0, Nat.zero_lt_succ L⟩)
+                  (C.layerVals b ⟨0, Nat.zero_lt_succ L⟩) layer) = 0 := by
             intro lvls
-            simp only [evalLayersHom, LayeredCircuit.layerVals]
+            simp only [traceLayers, LayeredCircuit.layerVals]
             rw [prob_pure_eq]
             have hall : ∀ w : Fin (C.width 0),
                 ValidCt δ_inv (S_lvl 0) (b (Fin.cast C.width_zero w))
                   (cts₀ (Fin.cast C.width_zero w)) :=
               fun w => hcts₀ (Fin.cast C.width_zero w)
-            exact if_neg (not_not.mpr hall)
+            exact if_neg (not_not.mpr ⟨trivial, hall⟩)
           simp_rw [h0]
           rw [FinDist.expect_const]
       | succ t ih =>
           intro htL
           have ht_lt : t < L := htL
           let τ_cur : Fin L := ⟨t, ht_lt⟩
-          -- Note `evalLayersHom ... ⟨t, _⟩` does NOT depend on `lvls τ_cur`, and layer `t + 1`
+          -- Note `traceLayers ... ⟨t, _⟩` does NOT depend on `lvls τ_cur`, and layer `t + 1`
           -- uses ONLY `lvls τ_cur`!
           let dLvls := fun τ : Fin L =>
             (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
@@ -2631,23 +2662,23 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
             (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
               (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
               ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)
-          -- Helper: `evalLayersHom cfg lvls C cts₀ ⟨t, _⟩` depends only on `lvls` at indices `< t`:
+          -- Helper: `traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ ⟨t, _⟩` depends only on `lvls` at indices `< t`:
           have heval_indep : ∀ (lvls₁ lvls₂ : Fin L → LevelEvk a n₀ cfg),
               (∀ τ : Fin L, τ.1 < t → lvls₁ τ = lvls₂ τ) →
-              evalLayersHom cfg lvls₁ C cts₀ ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩ =
-              evalLayersHom cfg lvls₂ C cts₀ ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩ := by
+              traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls₁ C cts₀ ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩ =
+              traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls₂ C cts₀ ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩ := by
             have hgen : ∀ (k : ℕ) (hk : k ≤ t) (lvls₁ lvls₂ : Fin L → LevelEvk a n₀ cfg),
                 (∀ τ : Fin L, τ.1 < k → lvls₁ τ = lvls₂ τ) →
-                evalLayersHom cfg lvls₁ C cts₀ ⟨k, Nat.lt_succ_of_le (hk.trans (le_of_lt ht_lt))⟩ =
-                evalLayersHom cfg lvls₂ C cts₀ ⟨k, Nat.lt_succ_of_le (hk.trans (le_of_lt ht_lt))⟩ := by
+                traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls₁ C cts₀ ⟨k, Nat.lt_succ_of_le (hk.trans (le_of_lt ht_lt))⟩ =
+                traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls₂ C cts₀ ⟨k, Nat.lt_succ_of_le (hk.trans (le_of_lt ht_lt))⟩ := by
               intro k
               induction k with
-              | zero => intros; simp only [evalLayersHom]
+              | zero => intros; simp only [traceLayers]
               | succ k ihk =>
                   intro hk lvls₁ lvls₂ heq
-                  simp only [evalLayersHom]
+                  simp only [traceLayers]
                   rw [ihk (le_of_lt hk) lvls₁ lvls₂ (fun τ hτ => heq τ (Nat.lt_succ_of_lt hτ))]
-                  congr 1; ext prev; congr 1; ext j
+                  congr 1; funext prev
                   rw [heq ⟨k, lt_of_lt_of_le (Nat.lt_succ_self k) (hk.trans (le_of_lt ht_lt))⟩
                     (Nat.lt_succ_self k)]
             exact fun l₁ l₂ h => hgen t le_rfl l₁ l₂ h
@@ -2696,14 +2727,15 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
           -- Replace `lvls τ_cur` at step `t + 1` by a fresh independent draw `evk_cur ← dLvls τ_cur`:
           have hdecouple :
               ((FinDist.piFin dLvls).bind fun lvls =>
-                evalLayersHom cfg lvls C cts₀ ⟨t + 1, Nat.lt_succ_of_le htL⟩) =
+                traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ ⟨t + 1, Nat.lt_succ_of_le htL⟩) =
               (((FinDist.piFin dLvls).bind fun lvls =>
-                evalLayersHom cfg lvls C cts₀ ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩).bind
+                traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩).bind
                 fun prev =>
                   (dLvls τ_cur).bind fun evk_cur =>
-                    FinDist.piFin fun j => evalGateHom cfg evk_cur prev (C.gates τ_cur j)) := by
+                    traceStep cfg δ_mid δ_inv (S_lvl τ_cur.castSucc) (S_mid τ_cur)
+                      (C.layerVals b τ_cur.castSucc) (C.gates τ_cur) evk_cur prev) := by
             rw [hpiFin_eq_piFintype dLvls]
-            simp only [evalLayersHom]
+            simp only [traceLayers]
             -- Using `(piFintype dLvls)` = `(piFintype dLvls).bind fun lvls => (dLvls τ_cur).map (Function.update lvls τ_cur)`:
             have hresample :
                 FinDist.piFintype dLvls =
@@ -2803,54 +2835,51 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
             simp only [finDist_bind_assoc, finDist_map_bind]
             refine congrArg (FinDist.bind _) (funext fun lvls => ?_)
             have hstep_eq : ∀ evk_cur : LevelEvk a n₀ cfg,
-                ((evalLayersHom cfg (Function.update lvls τ_cur evk_cur) C cts₀
+                ((traceLayers cfg δ_mid δ_inv S_lvl S_mid b (Function.update lvls τ_cur evk_cur) C cts₀
                   ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩).bind fun prev =>
-                  FinDist.piFin fun j =>
-                    evalGateHom cfg (Function.update lvls τ_cur evk_cur ⟨t, ht_lt⟩) prev
-                      (C.gates ⟨t, ht_lt⟩ j)) =
-                ((evalLayersHom cfg lvls C cts₀
+                  traceStep cfg δ_mid δ_inv (S_lvl τ_cur.castSucc) (S_mid τ_cur)
+                      (C.layerVals b τ_cur.castSucc) (C.gates τ_cur) (Function.update lvls τ_cur evk_cur ⟨t, ht_lt⟩) prev) =
+                ((traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀
                   ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩).bind fun prev =>
-                  FinDist.piFin fun j =>
-                    evalGateHom cfg evk_cur prev (C.gates τ_cur j)) := by
+                  traceStep cfg δ_mid δ_inv (S_lvl τ_cur.castSucc) (S_mid τ_cur)
+                      (C.layerVals b τ_cur.castSucc) (C.gates τ_cur) evk_cur prev) := by
               intro evk_cur
               have hprev_eq :
-                  evalLayersHom cfg (Function.update lvls τ_cur evk_cur) C cts₀
+                  traceLayers cfg δ_mid δ_inv S_lvl S_mid b (Function.update lvls τ_cur evk_cur) C cts₀
                     ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩ =
-                  evalLayersHom cfg lvls C cts₀
+                  traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀
                     ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩ := by
                 refine heval_indep _ _ fun τ hτ => ?_
                 have hne : τ ≠ τ_cur := fun h => by rw [h] at hτ; exact lt_irrefl t hτ
                 exact Function.update_of_ne hne _ _
               rw [hprev_eq]
               refine congrArg (FinDist.bind _) (funext fun prev => ?_)
-              congr 1; funext j
               dsimp only [τ_cur]
               rw [Function.update_self]
             exact (congrArg (FinDist.bind _) (funext hstep_eq)).trans (finDist_bind_comm _ _ _)
           change ((FinDist.piFin dLvls).bind fun lvls =>
-            evalLayersHom cfg lvls C cts₀ ⟨t + 1, Nat.lt_succ_of_le htL⟩).prob _ ≤ _
+            traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ ⟨t + 1, Nat.lt_succ_of_le htL⟩).prob _ ≤ _
           rw [hdecouple, FinDist.prob_bind]
           let dPrev := (FinDist.piFin dLvls).bind fun lvls =>
-            evalLayersHom cfg lvls C cts₀ ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩
-          let ValidPrev : (Fin (C.width ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩) → Ct n n) → Prop :=
-            fun prev =>
-              ∀ w, ValidCt δ_inv (S_lvl ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩)
-                (C.layerVals b ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩ w) (prev w)
+            traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩
+          let ValidPrev := traceOK δ_inv (S_lvl τ_cur.castSucc) (C.layerVals b τ_cur.castSucc)
           have hcond_step : ∀ prev,
               ((dLvls τ_cur).bind fun evk_cur =>
-                FinDist.piFin fun j => evalGateHom cfg evk_cur prev (C.gates τ_cur j)).prob
-                (fun layerCts =>
-                  ¬ ∀ w : Fin (C.width ⟨t + 1, Nat.lt_succ_of_le htL⟩),
-                      ValidCt δ_inv (S_lvl ⟨t + 1, Nat.lt_succ_of_le htL⟩)
-                        (C.layerVals b ⟨t + 1, Nat.lt_succ_of_le htL⟩ w) (layerCts w)) ≤
+                traceStep cfg δ_mid δ_inv (S_lvl τ_cur.castSucc) (S_mid τ_cur)
+                      (C.layerVals b τ_cur.castSucc) (C.gates τ_cur) evk_cur prev).prob
+                (fun layer => ¬ traceOK δ_inv (S_lvl τ_cur.succ)
+                  (C.layerVals b ⟨t+1, Nat.lt_succ_of_le htL⟩) layer) ≤
               (if ¬ ValidPrev prev then (1 : ℝ) else 0) +
                 3 * (C.width τ_cur.succ : ℝ) * errGateMax := by
             intro prev
             by_cases hvp : ValidPrev prev
             · rw [if_neg (not_not.mpr hvp), zero_add]
-              simp only [LayeredCircuit.layerVals]
-              exact hlevel_step (S_lvl τ_cur.castSucc) (S_mid τ_cur) (S_lvl τ_cur.succ)
-                (C.layerVals b ⟨t, Nat.lt_succ_of_le (le_of_lt ht_lt)⟩) prev hvp (C.gates τ_cur)
+              have hbnd := hlevel_step (S_lvl τ_cur.castSucc) (S_mid τ_cur) (S_lvl τ_cur.succ)
+                (C.layerVals b τ_cur.castSucc) prev.1 hvp.2 (C.gates τ_cur)
+              have hv : traceOK δ_inv (S_lvl τ_cur.castSucc) (C.layerVals b τ_cur.castSucc) prev := hvp
+              simp only [traceStep, FinDist.prob_bind, FinDist.prob_map, LayeredCircuit.layerVals,
+                traceOK, hv.1, hv.2, implies_true, true_and, forall_and] at hbnd ⊢
+              exact hbnd
             · rw [if_pos hvp]
               have h3_nn : 0 ≤ 3 * (C.width τ_cur.succ : ℝ) * errGateMax :=
                 mul_nonneg (mul_nonneg (by norm_num) (Nat.cast_nonneg _)) herrMax_nn
@@ -2922,7 +2951,7 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
               refine (FinDist.expect_mono _ fun ⟨pk, S_init⟩ => ?_).trans hfi
               rw [FinDist.prob_map]
         _ = (μ : ℝ) * errFresh := by simp
-    -- Now rewrite the full experiment distribution in `thm_correctness`:
+    -- Now rewrite the full experiment distribution in `thm_correctness_trace`:
     have hexp_reord :
         ((leveledKeyGen hn₀ cfg L).bind fun ⟨pk, evk, sk⟩ =>
           (FinDist.piFin fun i => encDist hn₀ pk (b i)).bind fun freshCts =>
@@ -2968,7 +2997,23 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
       refine congrArg (FinDist.bind _) (funext fun lvls => ?_)
       rw [← finDist_map_comp]
       rfl
-    rw [hexp_reord, FinDist.prob_bind]
+    constructor
+    · rw [hexp_reord]
+      unfold badCircuitProb
+      dsimp only
+      simp only [FinDist.prob_bind, FinDist.prob_map]
+      refine FinDist.expect_mono dFreshAll fun ⟨S_init, freshCts⟩ => ?_
+      refine FinDist.expect_mono _ fun S_lvl => ?_
+      refine FinDist.expect_mono _ fun S_mid => ?_
+      refine FinDist.expect_mono _ fun cts₀ => ?_
+      refine FinDist.expect_mono _ fun lvls => ?_
+      rw [← traceLayers_forget cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀, FinDist.prob_map]
+      exact FinDist.prob_mono _ fun finalLayer hne hok =>
+        hne (decWithKey_of_validCt hδ_inv_lt hn_pos (S_lvl (Fin.last L))
+          (C.eval b) (hok.2.2 C.outWire))
+    unfold badCircuitProb
+    dsimp only
+    rw [FinDist.prob_bind]
     -- For fixed `(S_init, freshCts)`, `S_lvl`, `S_mid`:
     -- 1. If `∀ i, ValidCt δ_mid S_init (b i) (freshCts i)`, `K_in` fails `∀ i, ValidCt δ_mid (S_lvl 0) (b i) (cts₀ i)`
     --    with probability `≤ μ * errOp .ref ≤ μ * errGateMax`;
@@ -3033,9 +3078,10 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
                   (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
                   ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).bind
                 fun lvls =>
-                  evalLayersHom cfg lvls C cts₀ (Fin.last L)).map fun finalLayer =>
-                ((sf.1, S_lvl (Fin.last L)), finalLayer C.outWire)).prob
-          (fun q => decWithKey q.1.2 q.2 ≠ C.eval b) ≤
+                  traceLayers cfg δ_mid δ_inv S_lvl S_mid b lvls C cts₀ (Fin.last L)).map fun finalLayer =>
+                ((∀ i, ValidCt δ_mid sf.1 (b i) (sf.2 i)) ∧
+                 traceOK δ_inv (S_lvl (Fin.last L)) (C.layerVals b (Fin.last L)) finalLayer)).prob
+          (fun ok => ¬ ok) ≤
         (if ¬ ∀ i : Fin μ, ValidCt δ_mid sf.1 (b i) (sf.2 i) then (1 : ℝ) else 0) +
           ((3 * C.size + μ : ℕ) : ℝ) * errGateMax := by
       intro ⟨S_init, freshCts⟩
@@ -3065,9 +3111,7 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
             unfold LayeredCircuit.size
             rw [Nat.cast_sum, Finset.mul_sum, Finset.sum_mul]
           rw [hsize_sum] at hL
-          refine (FinDist.prob_mono _ fun finalLayer hne hall => ?_).trans hL
-          exact hne (decWithKey_of_validCt hδ_inv_lt hn_pos (S_lvl (Fin.last L))
-            (C.eval b) (hall C.outWire))
+          exact (FinDist.prob_mono _ fun _ hfail hok => hfail ⟨hfv, hok⟩).trans hL
         · calc
             dCts₀.prob (fun cts₀ => ¬ ∀ i : Fin μ, ValidCt δ_inv (S_lvl 0) (b i) (cts₀ i)) +
                 (3 * (C.size : ℝ)) * errGateMax
@@ -3075,24 +3119,7 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
                 add_le_add (hKin_step S_init (S_lvl 0) freshCts hfv) le_rfl
             _ = ((3 * C.size + μ : ℕ) : ℝ) * errGateMax := by push_cast; ring
       · rw [if_pos hfv]
-        have h1 := FinDist.prob_le_one
-          ((FinDist.unifType (Fin (L + 1) → Matrix (Fin n) (Fin n) F2)).bind fun S_lvl =>
-            (FinDist.unifType (Fin L → Matrix (Fin n) (Fin n) F2)).bind fun S_mid =>
-              ((sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                (S_lvl 0) (cfg.F_in S_init)).bind fun K_in =>
-                FinDist.piFin fun i => evalRef cfg K_in (freshCts i)).bind fun cts₀ =>
-                ((FinDist.piFin fun τ : Fin L =>
-                  (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                    (S_lvl τ.succ) (cfg.F_xor (S_lvl τ.castSucc))).bind fun K_xor =>
-                  (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                    (S_mid τ) (cfg.F_ref (S_lvl τ.castSucc))).bind fun K_ref =>
-                  (sampleKeySwitchKey (dStar := cfg.dStar) (h_mask := cfg.h_mask) (L_sum := cfg.L_sum)
-                    (S_lvl τ.succ) (cfg.F_nand (S_mid τ))).map fun K_nand =>
-                    ({ K_xor := K_xor, K_ref := K_ref, K_nand := K_nand } : LevelEvk a n₀ cfg)).bind
-                  fun lvls =>
-                    evalLayersHom cfg lvls C cts₀ (Fin.last L)).map fun finalLayer =>
-                  ((S_init, S_lvl (Fin.last L)), finalLayer C.outWire))
-          (fun q => decWithKey q.1.2 q.2 ≠ C.eval b)
+        refine (FinDist.prob_le_one _ _).trans ?_
         have hnn : 0 ≤ ((3 * C.size + μ : ℕ) : ℝ) * errGateMax :=
           mul_nonneg (Nat.cast_nonneg _) herrMax_nn
         linarith
@@ -3107,6 +3134,35 @@ theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
           rw [FinDist.expect_add, FinDist.expect_const, expect_ite_eq_prob]
       _ ≤ (μ : ℝ) * errFresh + ((3 * C.size + μ : ℕ) : ℝ) * errGateMax :=
           add_le_add hfresh_all le_rfl
+
+/-- Output-only consequence retained for callers that do not need the intermediate event. -/
+theorem thm_correctness {a n₀ : ℕ} (hn₀ : 1 ≤ n₀)
+    {cfg : EncodingConfig a n₀} {h_maj h' k_maj k_nand : ℕ} {δ_mid δ_inv γ₀ : ℝ}
+    (spec : EncodingCorrectnessSpec cfg h_maj h' k_maj k_nand δ_mid δ_inv)
+    (hγ₀ : 0 < γ₀)
+    (hmargin : (5 / 32 : ℝ) + freshNoiseRate n₀ ≤ δ_mid - γ₀)
+    (hδ_mid_le : δ_mid ≤ δ_inv) (hδ_inv_lt : δ_inv < 1 / 2)
+    (s_op : TableOp → ℕ)
+    (hs_pos : ∀ op, 1 ≤ s_op op)
+    (hs_k : ∀ op, s_op op ≤ min (spec.k_op op) (2 ^ a))
+    (hs_fl : ∀ op, s_op op ≤ Nat.floor (tableOpDelta δ_mid δ_inv op * ((2 ^ a : ℕ) : ℝ))) :
+    let n : ℕ := 2 ^ a
+    let p := ermRate cfg.h_mask cfg.L_sum
+    let errFresh := Real.exp (-(7 / 1152 : ℝ) * Real.sqrt (n₀ : ℝ)) +
+                    Real.exp (-2 * γ₀ ^ 2 * (n : ℝ))
+    let errGateMax := maxGateLookupErr n s_op p h_maj h' δ_mid δ_inv
+    (∀ b : F2,
+      ((pkKeyGenDist n₀ n hn₀).bind fun ⟨pk, S_init⟩ =>
+        (encDist hn₀ pk b).map fun ct₀ => (S_init, ct₀)).prob
+          (fun q => ¬ ValidCt δ_mid q.1 b q.2 ∨ decWithKey q.1 q.2 ≠ b) ≤ errFresh) ∧
+    (∀ {μ L : ℕ} (C : LayeredCircuit μ L) (b : Fin μ → F2),
+      ((leveledKeyGen hn₀ cfg L).bind fun ⟨pk, evk, sk⟩ =>
+        (FinDist.piFin fun i => encDist hn₀ pk (b i)).bind fun freshCts =>
+          (leveledEval cfg evk C freshCts).map fun ct_C => (sk, ct_C)).prob
+            (fun q => decWithKey q.1.2 q.2 ≠ C.eval b) ≤
+        (μ : ℝ) * errFresh + ((3 * C.size + μ : ℕ) : ℝ) * errGateMax) := by
+  have h := thm_correctness_trace hn₀ spec hγ₀ hmargin hδ_mid_le hδ_inv_lt s_op hs_pos hs_k hs_fl
+  exact ⟨h.1, fun C b => (h.2 C b).1.trans (h.2 C b).2⟩
 
 /-! ## Section 7.1e: Universal Correctness for Reused Keys (`Theorem 7.3`, `thm:univ-closure`) -/
 

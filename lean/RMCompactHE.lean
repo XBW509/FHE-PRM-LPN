@@ -8,9 +8,13 @@ import RMCompactHE.LinearTests
 import RMCompactHE.AlgebraicAttacks
 import RMCompactHE.Cryptanalysis
 import RMCompactHE.Construction
+import RMCompactHE.PaperAlgorithm
 import RMCompactHE.WallaceBoot
+import RMCompactHE.Trace
 import RMCompactHE.Correctness
 import RMCompactHE.IndCpa
 import RMCompactHE.KeyCascade
 import RMCompactHE.Security
+import RMCompactHE.PaperSize
+import RMCompactHE.PaperTables
 import RMCompactHE.AxiomAudit

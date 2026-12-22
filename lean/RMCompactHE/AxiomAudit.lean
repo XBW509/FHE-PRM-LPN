@@ -6,6 +6,8 @@
 -/
 import RMCompactHE.Hardness
 import RMCompactHE.Security
+import RMCompactHE.PaperTables
+import RMCompactHE.PaperAlgorithm
 
 noncomputable section
 
@@ -65,7 +67,20 @@ example := @RMCompactHE.thm_pfaffian_lpn
 example := @RMCompactHE.prop_xor_deg
 example := @RMCompactHE.lem_pigeonhole_deg
 example := @RMCompactHE.prop_maj_deg_lb
+example := @RMCompactHE.prop_maj_table_bound
+example := @RMCompactHE.prop_maj_deg_lb_paper
+example := @RMCompactHE.prop_maj_table_eventually
 example := @RMCompactHE.prop_two_block
+example := @RMCompactHE.two_block_index_width
+example := @RMCompactHE.two_block_internal_vars
+example := @RMCompactHE.prop_two_block_size
+example := @RMCompactHE.prop_two_block_tables
+example := @RMCompactHE.paperKeyGen
+example := @RMCompactHE.paperEnc
+example := @RMCompactHE.paperDec
+example := @RMCompactHE.paperDec_on_encryption
+example := @RMCompactHE.paperDec_on_evaluation
+example := @RMCompactHE.paper_algorithm_one
 example := @RMCompactHE.leveledKeyGen
 example := @RMCompactHE.encDist
 example := @RMCompactHE.decWithKey
@@ -89,6 +104,11 @@ example := @RMCompactHE.CircPRMAssumption2
 -- Section 7 (Correctness, IND-CPA Security, Key Cascade, Asymptotic Regimes: Items 7.1–7.6)
 example := @RMCompactHE.rem_brakerski
 example := @RMCompactHE.thm_correctness
+example := @RMCompactHE.traceGate_forget
+example := @RMCompactHE.traceStep_forget
+example := @RMCompactHE.traceLayers_forget
+example := @RMCompactHE.badCircuitProb
+example := @RMCompactHE.thm_correctness_trace
 example := @RMCompactHE.thm_univ_closure
 example := @RMCompactHE.leveledKeyGood_prob_not_le
 example := @RMCompactHE.leveledEval_prob_of_leveledKeyGood
