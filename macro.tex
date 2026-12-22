@@ -78,7 +78,7 @@
 \newcommand{\SchemeFHE}{{\ensuremath{\mathsf{RM\text{-}FHE}}}\xspace}
 \newcommand{\SchemeBoot}{{\ensuremath{\mathsf{RM\text{-}BootFHE}}}\xspace}
 
-% Lean 4 formalization badges. Source lines refer to the checked proof revision.
+% Lean 4 badges and prose links. Keep the source map at a fixed proof revision.
 \newcommand{\leanrepo}{https://github.com/XBW509/FHE-PRM-LPN/blob/9da87953a87e9669b822948850be8c6ee917e3b7/lean}
 \newcommand{\LeanLocation}[3]{%
   \expandafter\def\csname leanloc:\detokenize{#1}\endcsname{RMCompactHE/#2.lean\#L#3}}
@@ -100,6 +100,8 @@
 \LeanLocation{cor\_fhe\_cpa}{Security}{8193}
 \LeanLocation{cor\_low\_deg\_lpn}{HardnessDefs}{2701}
 \LeanLocation{cyclicEvalHop}{Construction}{3073}
+\LeanLocation{dyadic\_enc\_law}{Sampling}{123}
+\LeanLocation{dyadic\_pk\_law}{Sampling}{116}
 \LeanLocation{erm\_marginal\_ber}{SchemeDefs}{184}
 \LeanLocation{evalNAND}{Construction}{2722}
 \LeanLocation{evalRef}{Construction}{2707}
@@ -107,6 +109,7 @@
 \LeanLocation{ithm\_cryptanalysis}{Cryptanalysis}{41}
 \LeanLocation{ithm\_fhe}{Security}{8454}
 \LeanLocation{ithm\_lhe}{Security}{8384}
+\LeanLocation{ithm\_lhe\_joint}{LeveledReuse}{187}
 \LeanLocation{ithm\_reductions}{Hardness}{24}
 \LeanLocation{lem\_column}{HardnessDefs}{970}
 \LeanLocation{lem\_lucas\_maj}{Prelim}{113}
@@ -114,6 +117,7 @@
 \LeanLocation{lem\_triangular\_lattice}{HardnessDefs}{534}
 \LeanLocation{lem\_vandermonde}{Prelim}{244}
 \LeanLocation{leveledEval}{Construction}{2910}
+\LeanLocation{observedBranches}{Observed}{147}
 \LeanLocation{paperDec}{PaperAlgorithm}{29}
 \LeanLocation{paperEnc}{PaperAlgorithm}{18}
 \LeanLocation{paperKeyGen}{PaperAlgorithm}{14}
@@ -135,15 +139,20 @@
 \LeanLocation{thm\_top\_linear\_bound}{LinearTests}{2039}
 \LeanLocation{thm\_univ\_closure\_observed}{Correctness}{6114}
 % END LEAN SOURCE MAP
-\newcommand{\leansource}[2]{%
+\newcommand{\leanproof}[2]{%
   \ifsubmission
-    \textcolor{black}{#2}%
+    #2%
   \else
     \ifcsname leanloc:\detokenize{#1}\endcsname
-      \href{\leanrepo/\csname leanloc:\detokenize{#1}\endcsname}{\textcolor{black}{#2}}%
+      \href{\leanrepo/\csname leanloc:\detokenize{#1}\endcsname}{#2}%
     \else
       \PackageError{lean}{Missing Lean source location for \detokenize{#1}}{Regenerate the Lean source map.}%
     \fi
+  \fi}
+\newcommand{\leansource}[2]{\leanproof{#1}{\textcolor{black}{#2}}}
+\newcommand{\leanconventions}{%
+  \ifsubmission declared conventions\else
+    \href{\leanrepo/CORRESPONDENCE.md}{declared conventions}%
   \fi}
 \newcommand{\leanboxinline}[3]{%
   \tikz[baseline=(leanbox.base)]\node[

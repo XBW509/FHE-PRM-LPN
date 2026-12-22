@@ -116,6 +116,12 @@ At $n=4096$ and $\kappa=128$, the earlier review independently reproduced the [c
 
 > The usage of Table for polynomials and table lookup for polynomial evaluation seems a bit strange.
 
+
+Section 1
+- The introduction of RM code in the last paragraph feels abrupt. Does GRV26 introduce RM code paradigm?
+-  Informal Theorem 2 (iii) is not very comprehensible.
+-  
+
 ### Lean-specific findings and revisions
 
 #### Current status after integration

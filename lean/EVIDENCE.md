@@ -1,8 +1,25 @@
 # Lean verification record
 
-The checked proof sources are in commit `9da87953a87e9669b822948850be8c6ee917e3b7` (building on `b72a0d18e9355742a2648b79f371a493de61b0bb` and `de1353fb08e485ae9d205bdf66d01b216bf9bcb2`). The manuscript baseline is `c0968a988c006f6b5d41bc0ac13716d8a76efe9d`. All proof commits use Lean and Mathlib 4.33.1. A separate clean checkout shared the pinned dependency cache. The working project and the verification checkout both built successfully.
+## Paper revision of 2026-12-22
 
-## What changed
+The public PDF links to [proof revision 9da8795](https://github.com/XBW509/FHE-PRM-LPN/tree/9da87953a87e9669b822948850be8c6ee917e3b7/lean) (building on `b72a0d18e9355742a2648b79f371a493de61b0bb` and `de1353fb08e485ae9d205bdf66d01b216bf9bcb2`). The following checks used Lean and Mathlib 4.33.1.
+
+| Check | Observed result |
+|---|---|
+| Full-library build | `lake build` completed 3,226 jobs with 0 errors and 0 warnings across all 27 nonempty modules (`AllAxioms.lean`: 5,677 declarations confined to `propext`, `Classical.choice`, and `Quot.sound`; `AxiomAudit.lean`: 159 audited declarations plus 5 concrete `ConcreteAlgCircuitModel` instantiations = 164 `example` checks). |
+| Selective build | `bash check-paper.sh` compiled `RMCompactHE.Paper` and all 21 local modules in its import closure (`CheckPaper.lean`: 4,355 declarations, including 3,115 theorem declarations, confined to `propext`, `Classical.choice`, and `Quot.sound`). |
+| Kernel replay | `leanchecker` returned exit code 0 across all 21 modules of the selective build, all remaining research and audit modules, and `lake env leanchecker --fresh RMCompactHE`. |
+| Scope | The 21-module selective build covers 136 manifest declarations associated with 22 paper tags, and the full library covers all 159 manifest declarations across all 34 paper tags. |
+| Manuscript correspondence | All 34 tags matched 159 distinct manifest declarations. The 25 mathematical results comprise 14 direct matches, five variants and six partial results. |
+| PDF destinations | The 49-page public PDF contains 51 declaration links in badges, four in the conclusion and one link to the conventions. All 55 declaration destinations matched their names and line numbers at `9da87953a87e9669b822948850be8c6ee917e3b7`. Submission mode emitted no repository links. |
+
+The [correspondence table](CORRESPONDENCE.md) describes the assumptions, models and scope of each statement. The selective build checks correctness and conditional security, while the full build additionally checks the PRM-LPN reductions, cryptanalysis parameter regimes, and key-cascade modules.
+
+## Earlier full-library verification
+
+The earlier checked proof sources were in commit `de1353fb08e485ae9d205bdf66d01b216bf9bcb2` (building on `01da9880ece3cba43545643595d2ffd41dbfa50a`, manuscript baseline `c0968a988c006f6b5d41bc0ac13716d8a76efe9d`). Both proof commits used Lean and Mathlib 4.33.1.
+
+### What changed
 
 | Label | Previous scope | New evidence |
 |---|---|---|
@@ -12,7 +29,7 @@ The checked proof sources are in commit `9da87953a87e9669b822948850be8c6ee917e3b
 | Theorem 7.2 | Partial | `thm_correctness_trace` exposes both inequalities through `badCircuitProb`. The trace includes both NAND refreshes and all wires. `traceLayers_forget` proves equality of the layer distributions after projection. |
 | Theorem 7.3 | Variant | `thm_univ_closure_observed` and `leveledTranscriptGood_prob_not_le` refer to the actual internal matrices. `fullReuseView` reveals the fresh and converted ciphertexts together. The strategy may stop early. |
 
-## Verification on 2026-12-22
+### Verification on 2026-12-22
 
 | Check | Observed result |
 |---|---|
