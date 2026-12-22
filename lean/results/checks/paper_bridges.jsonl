@@ -1,0 +1,3 @@
+{"check": "check_trace", "passed": {"three_nand_trace_flags": 2048}}
+{"check": "check_dispatch", "passed": {"dispatch_including_equal_lengths": 2760}}
+{"check": "check_width", "passed": {"two_block": 780, "majority": 36}}

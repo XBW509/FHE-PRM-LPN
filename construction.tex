@@ -102,7 +102,7 @@ Because constant $h_{\mathrm{maj}} = O(1)$ suffices for noise reduction via majo
 
 \begin{proposition}[Degree Lower Bound Under Uniform Evaluation Randomness]
 \label{prop:maj-deg-lb}
-\leanpartial{prop\_maj\_deg\_lb}
+\lean{prop\_maj\_deg\_lb\_paper}
 Let $n = 2^a$, let $\ell \ge 3$ be odd, and let $w_{1,j}, \dots, w_{\ell,j} : \FF_2^{r_{\mathrm{rand}}} \to \FF_2^a$ be arbitrary (possibly non-linear) index maps. If $F_{\matS,j}(\vecu, \vecv, \vecrho) = \Maj_\ell(\vecy_{\matS}(\vecu, \vecv)[w_{\cdot,j}(\vecrho)])$ recovers the encrypted bit with probability strictly greater than $1/2$ over $\vecrho \leftarrow \Unif(\FF_2^{r_{\mathrm{rand}}})$ on every ciphertext of error rate at most $\delta \in (0, 1/4)$, then $\deg(F_{\matS,j}) \ge a - \log(1/\delta) - 1$ in $\BBB_{2n + r_{\mathrm{rand}}}$. Consequently, for any fixed $\delta \in (0, 1/4)$, any key-switching table~\eqref{eq:table-def} on $m = \Omega(n)$ variables with $D^* \ge \deg(F_{\matS,j})$ satisfies $\log M(D^*, m) = \Omega(\log^2 n)$.
 \end{proposition}
 
@@ -112,7 +112,7 @@ Set $\vecu = \veczero_n$ so $\vecy_{\matS}(\veczero_n, \vecv) = \vecv \in \FF_2^
 
 \begin{proposition}[Two-Block One-Hot Index Encoding]
 \label{prop:two-block}
-\leanpartial{prop\_two\_block}
+\lean{prop\_two\_block, prop\_two\_block\_tables}
 Factor $[n] \cong [n_1] \times [n_2]$ with $n_1 = 2^{\ceil{a/2}}$ and $n_2 = 2^{\floor{a/2}}$, and encode each sampled coordinate via a pair of one-hot vectors drawn uniformly from the one-hot product support $\mathcal{R}_{\mathsf{op},\mathrm{2blk}} \subsetneq \FF_2^{r_{\mathsf{op},\mathrm{2blk}}}$, with $r_{\mathsf{op},\mathrm{2blk}} = \ell n(n_1 + n_2)$ for $\mathsf{op} \in \{\mathrm{in}, \mathrm{ref}, \mathrm{xor}\}$ and $r_{\mathrm{nand,2blk}} = \ell' n(n_1 + n_2)$, across $m_{\mathrm{in,2blk}} = n_0 + n + \ell n(n_1 + n_2)$, $m_{\mathrm{ref,2blk}} = 2n + \ell n(n_1 + n_2)$, $m_{\mathrm{xor,2blk}} = 4n + \ell n(n_1 + n_2)$, and $m_{\mathrm{nand,2blk}} = 4n + \ell' n(n_1 + n_2)$ variables, so $m_{\mathsf{op},\mathrm{2blk}} = \Theta(n^{1.5})$ at evaluated levels. Each coordinate indicator then has degree $2$ instead of $a$, lowering the multilinear gate degrees to $\deg(F^{\mathrm{ref}}), \deg(F^{\mathrm{xor}}) \le 3 h_{\mathrm{maj}} = O(1)$ and $\deg(F^{\mathrm{nand}}) \le 6 h' = O(1)$. With $L_{\mathrm{sum}} = \ceil{a^3 / 4}$ and $h_{\mathrm{mask}} = \ceil{\log L_{\mathrm{sum}}} + 3$, setting the even factor degree $d^*_{\mathrm{2blk}} = 2\max\bigl(d_0 / 2, \ceil{\max(3 h_{\mathrm{maj}}, 6 h') / (2 h_{\mathrm{mask}})}\bigr) \ge 4$, with $d_0 = 4$ for one fixed circuit or $d_0 = 8$ for adaptive key reuse and multi-hop FHE (Theorem~\ref{thm:univ-closure}), defines \SchemeLevelTwoB with $D^*_{\mathrm{2blk}} = h_{\mathrm{mask}} d^*_{\mathrm{2blk}} = \Theta(\log\log n)$ and $\log M(D^*_{\mathrm{2blk}}, m_{\mathsf{op},\mathrm{2blk}}) = \Theta(\log n \log\log n)$ at evaluated levels, and for $\Kin$ whenever $n_0 = n^{O(1)}$.
 \end{proposition}
 
@@ -129,7 +129,7 @@ In this subsection, we specify the one-hop leveled scheme \SchemeLevel in Algori
 \caption{Key generation, encryption, and decryption of \SchemeLevel.}
 \label{alg:keygen-enc-dec}
 \scriptsize
-\noindent\leanvariant{leveledKeyGen, encDist, decWithKey, mkLeveledHEScheme}\par\vspace{2pt}
+\noindent\lean{paperKeyGen, paperEnc, paperDec}\par\vspace{2pt}
 \begin{algorithmic}[1]
 \Procedure{$\KeyGen$}{$\onesec, 1^L$}
   \State Fix $n = 2^a$ ($a \ge \max(8, h_{\mathrm{maj}} - 1)$), $n_0 > n$, $p_0 = 1/(4\sqrt{n_0})$, $L_{\mathrm{sum}} = \ceil{a^3/4}$, $h_{\mathrm{mask}} = \ceil{\log L_{\mathrm{sum}}} + 3$, $\ell = 2 h_{\mathrm{maj}} - 1$, $\ell' = 2 h' - 1$, and even $(d^*, D^*)$ via~\eqref{eq:dstar} with $d^* \le a$.
