@@ -118,7 +118,9 @@ At $n=4096$ and $\kappa=128$, the earlier review independently reproduced the [c
 
 
 Section 1
-The introduction of RM code in the last paragraph feels abrupt. Does GRV26 introduce RM code paradigm?
+- The introduction of RM code in the last paragraph feels abrupt. Does GRV26 introduce RM code paradigm?
+-  Informal Theorem 2 (iii) is not very comprehensible.
+-  
 
 ### Lean-specific findings and revisions
 
