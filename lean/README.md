@@ -7,7 +7,7 @@ This directory contains the machine-checked Lean 4 formalization accompanying th
 - **Scope:** Covers **34 labelled items** across Sections 1 and 3–7 of the manuscript (Informal Theorems 1–4, Algorithms 1–2, and 28 numbered definitions, assumptions, lemmas, propositions, theorems, remarks, and corollaries), comprising **18** direct (`plain`), **9** interface/assumption/model (`variant`), and **7** specified-part (`partial`) items in the full library. Running costs are modeled via declared algebraic cost functions, and quantum circuit semantics remain external to Lean.
 - **Full-library verification criteria**
   - `lake build` compiles with **0 errors and 0 warnings**.
-  - `./scripts_check_no_sorry.sh` confirms **0** `sorry`, **0** `admit`, **0** user-added `axiom`, **0** `native_decide`, **0** same-line `: Prop := True` stub definitions, and **0** bare `import Mathlib`.
+  - `bash scripts_check_no_sorry.sh` confirms **0** `sorry`, **0** `admit`, **0** user-added `axiom`, **0** `native_decide`, **0** same-line `: Prop := True` stub definitions, and **0** bare `import Mathlib`.
   - `#print axioms` and `Lean.collectAxioms` across all first-party modules confirm that every Lean declaration depends solely on `{propext, Classical.choice, Quot.sound}`.
   - `lake env leanchecker RMCompactHE` performs Lean kernel replay across all compiled `.olean` artifacts with exit code `0`.
 
@@ -20,12 +20,12 @@ See [`CORRESPONDENCE.md`](CORRESPONDENCE.md) for the complete item-by-item mappi
 From this directory, with the pinned dependencies available, run
 
 ```bash
-./check-paper.sh --clean
+bash check-paper.sh --clean
 ```
 
 This builds [RMCompactHE.Paper](RMCompactHE/Paper.lean) in a new directory under `.lake`, reusing the dependency cache. The script copies the selected Lean files byte for byte. It runs [CheckPaper.lean](CheckPaper.lean) on every local declaration, compares the imported modules with the replay list, and runs the Lean kernel checker on one module at a time to limit peak memory. It fails on missing modules, build errors, replay failures, or any axiom outside `propext`, `Classical.choice`, and `Quot.sound`. The working directory and log of the axiom check remain under `.lake` for inspection.
 
-Run `./check-paper.sh` for an incremental check in this checkout. To use the theorems in another Lean file, write `import RMCompactHE.Paper`. The target excludes the separate cryptanalysis and key-recovery modules. The full library also imports this target.
+Run `bash check-paper.sh` for an incremental check in this checkout. To use the theorems in another Lean file, write `import RMCompactHE.Paper`. The target excludes the separate cryptanalysis and key-recovery modules. The full library also imports this target.
 
 The security conclusions are conditional on the stated assumptions and `CompModel`. The checker verifies the implications. It does not establish the assumptions, a quantum implementation of the model, or the running time of a particular implementation. See the [paper correspondence](CORRESPONDENCE.md#correctness-and-security-refinements) for the precise scope.
 
@@ -39,7 +39,7 @@ lake exe cache get
 lake build
 
 # 3. Run the zero-escape-hatch source check
-./scripts_check_no_sorry.sh
+bash scripts_check_no_sorry.sh
 
 # 4. Run Lean kernel replay using leanchecker
 lake env leanchecker RMCompactHE
