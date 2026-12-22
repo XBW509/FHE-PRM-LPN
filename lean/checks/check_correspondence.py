@@ -95,6 +95,10 @@ def main():
                     f"Conflicting locations for {name}")
     require(locations.keys() == audited, f"Manifest mismatch {locations.keys() ^ audited}")
 
+    # Prose can link directly to the additional proofs in the selective build.
+    paper = (modules / "Paper.lean").read_text(encoding="utf-8")
+    refinements = {n.rsplit(".", 1)[-1] for n in
+                   re.findall(r"^example := @(\S+)", paper, re.M)}
     actual = {}
     linked = set()
     for file in ROOT.parent.glob("*.tex"):
@@ -108,6 +112,10 @@ def main():
             status, names = expected[label]
             require(shown <= names and actual[label] == status, f"Tag mismatch for {label}")
             linked.update(shown)
+        for m in re.finditer(r"\\leanproof\{([A-Za-z0-9_\\]+)\}", src):
+            name = m[1].replace(r"\_", "_")
+            require(name in refinements, f"Missing Paper.lean reference for {name}")
+            linked.add(name)
     require(actual.keys() == expected.keys(), f"Unpaired labels {actual.keys() ^ expected.keys()}")
     source_map(linked, options.write_links)
     print(f"Matched {len(actual)} paper tags and {len(audited)} declarations.")

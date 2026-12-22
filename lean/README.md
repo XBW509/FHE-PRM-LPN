@@ -54,9 +54,9 @@ python checks/check_paper_bridges.py
 python checks/check_correspondence.py
 ```
 
-The non-anonymous PDF links each displayed Lean name to the corresponding declaration at the proof revision pinned in `macro.tex`. The check validates the current declaration locations in `CORRESPONDENCE.md` separately from the published line numbers. It requires the pinned Git revision locally. To publish new links, set `\leanrepo` to the verified commit and run `python checks/check_correspondence.py --write-links` before rebuilding the PDF. Submission mode omits the repository links.
+The public PDF links the 51 names in the badges and four additional proofs in the conclusion to the revision pinned in `macro.tex`. The link to the declared conventions opens the correspondence table at that revision. The check validates the current declaration locations in `CORRESPONDENCE.md` separately from the published line numbers. It requires the pinned Git revision locally. To publish new links, set `\leanrepo` to the verified commit and run `python checks/check_correspondence.py --write-links` before rebuilding the PDF. Submission mode omits the repository links.
 
-See [EVIDENCE.md](EVIDENCE.md) for the original pinned revision’s verification record and the five updated correspondences.
+See [EVIDENCE.md](EVIDENCE.md) for the current selective verification and the earlier full-library checks. The 25 mathematical results account for 14 direct matches, five variants and six partial results. The counts for all 34 tags also include definitions, assumptions, algorithms and a remark.
 
 ---
 

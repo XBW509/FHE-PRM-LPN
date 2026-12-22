@@ -159,15 +159,6 @@ Gupte \etal~\cite{GRV26} construct complexity-leveraged leveled key-switching se
 \paragraph{Structured-Noise LPN, Reed--Muller Codes, and Circular Security.}
 Public-key encryption from low-noise binary LPN originates with Alekhnovich~\cite{Alekhnovich03} and Applebaum \etal~\cite{ACPS09}, with sub-exponential security analyzed by Yu and Steinberger~\cite{YS16} and Yu \etal~\cite{YZW19}. Algebraic attacks on LPN and LWE with structured noise begin with Arora and Ge~\cite{AG11} and were developed for regular, sparse, and composite-modulus noise by Briaud and {\O}ygarden~\cite{BO23}, Steiner~\cite{Ste24}, Cueto Noval \etal~\cite{NMSU25}, and Chen, Ji, and Li~\cite{CJL26}, while Boyle \etal~\cite{BCGI18} use structured-noise LPN for pseudorandom correlation generators. Armknecht \etal~\cite{AAPS11} construct symmetric-key bounded-degree homomorphic encryption from Reed--Muller codes. Public-key cryptosystems that disguise a secret Reed--Muller or algebraic code inside a scrambled generator matrix~\cite{Sid94,KY01,BoL11} were broken by code-structure distinguishers~\cite{Cor04,MS07,GOT12,CB14}. Section~\ref{sec:cryptanalysis} explains why keeping $\RM(D^*, m)$ public and placing algebraic structure solely in the additive noise avoids hidden-code attacks while opening syzygy and divided-power channels that we bound explicitly. Known separations between \indcpa security and circular/KDM security~\cite{ABBC10,CGH12,KRW15,GKW17} motivate stating Assumption~\ref{def:circ-prm} explicitly, and Brakerski's learnability barrier~\cite{Brakerski13} alongside Bogdanov and Lee's black-box limits~\cite{BL13} are respected by our majority-of-parities decryption function (Remark~\ref{rem:brakerski}).
 
-% \subsection{Formalization in Lean}
-% \label{subsec:lean}
-
-% We formalized all 34 labelled items in Lean~4. The kernel checked the proofs using only its standard axioms, and we replayed them with \texttt{leanchecker}. The tags distinguish 18 items that match the paper under the stated conventions, 9 variants, and 7 partial results. The cryptographic assumptions enter as hypotheses.
-
-% For example, Theorem~\ref{thm:correctness} bounds the probability of any invalid intermediate ciphertext, including both refreshes inside a NAND gate. Theorem~\ref{thm:univ-closure} uses the actual key-generation transcript and allows the strategy to observe fresh ciphertexts before conversion.
-
-% We state the security reductions in an abstract computation model. Quantum circuit semantics and machine-level running times remain outside the formalization. For the scope of each proof and its location in the Lean sources, see \path{lean/CORRESPONDENCE.md}.
-
 \subsection{Organization}
 \label{subsec:org}
 

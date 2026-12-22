@@ -2,7 +2,7 @@
 
 This file documents the correspondence between every formal definition, assumption, algorithm, lemma, proposition, theorem, remark, and corollary in the manuscript *Fully Homomorphic Encryption from Product Reed–Muller LPN* and its Lean 4 formalization in the `RMCompactHE` library (`Lean v4.33.1`, `Mathlib v4.33.1`).
 
-The `RMCompactHE` library covers **34 labelled items** in the manuscript (Informal Theorems 1–4, Algorithms 1–2, and 28 numbered definitions, assumptions, lemmas, propositions, theorems, remarks, and corollaries across Sections 3–7): **18** match the paper directly under the declared global conventions below (`plain`), **9** use a variant of a definition, assumption, or interface (`variant`), and **7** formalize a specified part of the paper statement (`partial`). Within these stated scopes, every Lean declaration is machine-checked with zero `sorry`, zero `admit`, zero user-added `axiom`, zero `native_decide`, and zero `:= True` stub predicates, depending only on Lean's three standard foundational axioms (`propext`, `Classical.choice`, `Quot.sound`), and Lean kernel replay using `leanchecker` (`lake env leanchecker RMCompactHE`) replays the entire compiled library with exit code `0`.
+The `RMCompactHE` library covers **34 labelled items** in the manuscript (Informal Theorems 1–4, Algorithms 1–2, and 28 numbered definitions, assumptions, lemmas, propositions, theorems, remarks, and corollaries across Sections 3–7): **18** match the paper directly under the declared global conventions below (`plain`), **9** use a variant of a definition, assumption, or interface (`variant`), and **7** formalize a specified part of the paper statement (`partial`). Of the **25 mathematical results**, including all four informal theorems, **14** are direct, **5** are variants and **6** are partial. The other nine items are three definitions, three assumptions, two algorithms and one remark. See [the verification record](EVIDENCE.md) for the scope of each build and kernel replay.
 
 ---
 
@@ -59,7 +59,7 @@ Following the disclosure convention of Gupte, Ragavan, and Vaikuntanathan (2026)
 
 ## 3. Complete Item-by-Item Correspondence Table
 
-Every declaration listed in the second column below is verified at compile time in `RMCompactHE/AxiomAudit.lean` (107 distinct exported declarations plus 3 concrete instantiations at `ConcreteAlgCircuitModel`, totaling 102 `example` checks), and source pointers in the third column appear in strict positional order matching the second column.
+Every declaration listed in the second column below is verified at compile time in `RMCompactHE/AxiomAudit.lean` (107 distinct exported declarations plus 3 concrete instantiations at `ConcreteAlgCircuitModel`, totaling 110 `example` checks), and source pointers in the third column appear in strict positional order matching the second column.
 
 | Paper Item & Label | Lean Declaration(s) (in `RMCompactHE`) | File & Line | Tag | Modelling Notes & Exact Comparison with Paper |
 |---|---|---|---|---|
